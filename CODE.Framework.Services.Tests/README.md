@@ -8,7 +8,7 @@ dotnet test CODE.Framework.Services.Tests/CODE.Framework.Services.Tests.csproj
 
 All dependencies are public. If a machine-level private feed prevents restore, use `dotnet restore CODE.Framework.Services.Tests/CODE.Framework.Services.Tests.csproj --source https://api.nuget.org/v3/index.json`, then run the test command with `--no-restore`.
 
-To run just the DSL generator tests, add `--filter FullyQualifiedName~ContractGeneratorTests`. These tests cover operation signatures with or without empty parentheses and comment markers in code, documentation values, and C# attribute strings.
+To run just the DSL generator tests, add `--filter FullyQualifiedName~ContractGeneratorTests`. These tests cover operation signatures with or without empty parentheses, comment markers, and generated data classes with member defaults, documentation, and serialization metadata.
 
 To test the highlight.js grammar from the repository root, use Node.js 20 or later. Install highlight.js into the ignored build folder and run the Node tests.
 

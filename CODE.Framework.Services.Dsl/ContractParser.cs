@@ -21,20 +21,41 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
 
     private SyntaxToken Current => _tokens.Current;
 
-    internal static ContractDefinition Parse(SourceText source, CancellationToken cancellationToken)
+    internal static ContractFile Parse(SourceText source, CancellationToken cancellationToken)
     {
         using var parser = new ContractParser(source, source.ToString(), cancellationToken);
         parser.Advance();
-        return parser.ParseContract();
+        return parser.ParseFile();
     }
 
     public void Dispose() => _tokens.Dispose();
 
-    private ContractDefinition ParseContract()
+    private ContractFile ParseFile()
     {
         var declaredNamespace = Accept(SyntaxKind.NamespaceKeyword) ? ReadQualifiedName() : null;
-        var metadata = ReadMetadata(isOperation: false);
-        if (Current.Text != "contract") throw Error("Expected 'contract'.");
+        ContractDefinition? contract = null;
+        var dataTypes = new List<DataDefinition>();
+        do
+        {
+            var metadata = ReadMetadata(isOperation: false);
+            switch (Current.Text)
+            {
+                case "contract" when contract == null:
+                    contract = ParseContract(metadata);
+                    break;
+                case "data":
+                    dataTypes.Add(ParseData(metadata));
+                    break;
+                default:
+                    throw Error(contract == null ? "Expected 'contract' or 'data'." : "Expected 'data' or the end of the file.");
+            }
+        } while (!Current.IsKind(SyntaxKind.EndOfFileToken));
+
+        return new ContractFile(declaredNamespace, contract, dataTypes);
+    }
+
+    private ContractDefinition ParseContract(DeclarationMetadata metadata)
+    {
         Advance();
         var name = ReadIdentifier("a contract name");
         var hasOpeningBrace = Accept(SyntaxKind.OpenBraceToken);
@@ -44,8 +65,68 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
             operations.Add(ParseOperation());
 
         if (hasOpeningBrace) Expect(SyntaxKind.CloseBraceToken, "'}' to close the contract");
-        if (!Current.IsKind(SyntaxKind.EndOfFileToken)) throw Error("Expected the end of the file.");
-        return new ContractDefinition(declaredNamespace, name, metadata, operations);
+        if (!hasOpeningBrace && !Current.IsKind(SyntaxKind.EndOfFileToken)) throw Error("Expected the end of the file.");
+        return new ContractDefinition(name, metadata, operations);
+    }
+
+    private DataDefinition ParseData(DeclarationMetadata metadata)
+    {
+        Advance();
+        var name = ReadIdentifier("a data type name");
+        var baseType = Accept(SyntaxKind.ColonToken) ? ReadDataType() : null;
+        Expect(SyntaxKind.OpenBraceToken, "'{' to open the data declaration");
+
+        var members = new List<DataMemberDefinition>();
+        while (!Current.IsKind(SyntaxKind.CloseBraceToken) && !Current.IsKind(SyntaxKind.EndOfFileToken))
+        {
+            var memberMetadata = ReadMetadata(isOperation: false);
+            var type = ReadDataType();
+            var memberName = ReadIdentifier("a data member name");
+            var initializer = Accept(SyntaxKind.EqualsToken) ? ReadDataInitializer() : null;
+            Expect(SyntaxKind.SemicolonToken, "';' after the data member");
+            members.Add(new DataMemberDefinition(type, memberName, initializer, memberMetadata));
+        }
+
+        Expect(SyntaxKind.CloseBraceToken, "'}' to close the data declaration");
+        return new DataDefinition(name, baseType, metadata, members);
+    }
+
+    private string ReadDataType()
+    {
+        var start = Current.SpanStart;
+        var type = SyntaxFactory.ParseTypeName(text, offset: start, consumeFullText: false);
+        if (type.ContainsDiagnostics || type.Span.IsEmpty) throw Error("Expected a C# type.");
+
+        var end = start + type.Span.End;
+        while (!Current.IsKind(SyntaxKind.EndOfFileToken) && Current.SpanStart < end) Advance();
+        return type.ToString();
+    }
+
+    private string ReadDataInitializer()
+    {
+        var start = Current.SpanStart;
+        var firstCommentIndex = _customCommentOffsets.Count;
+        var depth = 0;
+        while (!Current.IsKind(SyntaxKind.EndOfFileToken))
+        {
+            if (depth == 0 && Current.Kind() is SyntaxKind.SemicolonToken or SyntaxKind.CloseBraceToken) break;
+            if (Current.IsKind(SyntaxKind.OpenBraceToken)) depth++;
+            if (Current.IsKind(SyntaxKind.CloseBraceToken)) depth--;
+            Advance();
+        }
+
+        if (start == Current.SpanStart) throw Error("Expected a C# initializer expression.");
+        if (!Current.IsKind(SyntaxKind.SemicolonToken)) throw Error("Expected ';' after the data member.");
+
+        var initializer = ReadCSharpText(start, Current.SpanStart, firstCommentIndex);
+        var diagnostic = SyntaxFactory.ParseExpression(initializer).GetDiagnostics().FirstOrDefault(item => item.Severity == DiagnosticSeverity.Error);
+        if (diagnostic != null)
+        {
+            var span = diagnostic.Location.SourceSpan;
+            throw new ContractSyntaxException(diagnostic.GetMessage(), new TextSpan(start + span.Start, span.Length));
+        }
+
+        return initializer;
     }
 
     private OperationDefinition ParseOperation()
@@ -129,7 +210,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
             Advance();
         }
 
-        var attributeText = ReadAttributeText(start, Current.Span.End, firstCommentIndex);
+        var attributeText = ReadCSharpText(start, Current.Span.End, firstCommentIndex);
         Advance();
         if (allowRestShortcut && tokenCount == 1 && RestVerbs.TryGetValue(first, out var verb))
         {
@@ -163,12 +244,12 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         return attributeText;
     }
 
-    private string ReadAttributeText(int start, int end, int firstCommentIndex)
+    private string ReadCSharpText(int start, int end, int firstCommentIndex)
     {
-        var attributeText = text.Substring(start, end - start);
-        if (firstCommentIndex == _customCommentOffsets.Count) return attributeText;
+        var fragment = text.Substring(start, end - start);
+        if (firstCommentIndex == _customCommentOffsets.Count) return fragment;
 
-        var converted = new StringBuilder(attributeText);
+        var converted = new StringBuilder(fragment);
         for (var index = firstCommentIndex; index < _customCommentOffsets.Count; index++)
         {
             var offset = _customCommentOffsets[index] - start;
@@ -250,12 +331,34 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
 
     private ContractSyntaxException Error(string message) => new(message, Current.Span);
 
-    internal sealed class ContractDefinition(string? declaredNamespace, string name, DeclarationMetadata metadata, IReadOnlyList<OperationDefinition> operations)
+    internal sealed class ContractFile(string? declaredNamespace, ContractDefinition? contract, IReadOnlyList<DataDefinition> dataTypes)
     {
         internal string? DeclaredNamespace { get; } = declaredNamespace;
+        internal ContractDefinition? Contract { get; } = contract;
+        internal IReadOnlyList<DataDefinition> DataTypes { get; } = dataTypes;
+    }
+
+    internal sealed class ContractDefinition(string name, DeclarationMetadata metadata, IReadOnlyList<OperationDefinition> operations)
+    {
         internal string Name { get; } = name;
         internal DeclarationMetadata Metadata { get; } = metadata;
         internal IReadOnlyList<OperationDefinition> Operations { get; } = operations;
+    }
+
+    internal sealed class DataDefinition(string name, string? baseType, DeclarationMetadata metadata, IReadOnlyList<DataMemberDefinition> members)
+    {
+        internal string Name { get; } = name;
+        internal string? BaseType { get; } = baseType;
+        internal DeclarationMetadata Metadata { get; } = metadata;
+        internal IReadOnlyList<DataMemberDefinition> Members { get; } = members;
+    }
+
+    internal sealed class DataMemberDefinition(string type, string name, string? initializer, DeclarationMetadata metadata)
+    {
+        internal string Type { get; } = type;
+        internal string Name { get; } = name;
+        internal string? Initializer { get; } = initializer;
+        internal DeclarationMetadata Metadata { get; } = metadata;
     }
 
     internal sealed class OperationDefinition(string name, bool isAsync, string request, string response, DeclarationMetadata metadata)

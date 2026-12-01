@@ -1,6 +1,6 @@
 # Contract DSL reference
 
-A `.codecontract` file declares one service interface. The Roslyn generator emits the interface into the contracts assembly at compile time. Keep message classes and implementations in ordinary C# projects. The generated interface works with the same hosts and typed clients as a handwritten interface.
+A `.codecontract` file can declare one service interface and any number of data classes. The Roslyn generator emits them into the contracts assembly at compile time. Service implementations and handwritten message classes can still live in ordinary C# projects. The generated interface works with the same hosts and typed clients as a handwritten interface.
 
 ## Enable the generator
 
@@ -64,7 +64,7 @@ Without an explicit REST attribute or shortcut, the generator chooses the longes
 
 The recognized shortcuts and prefixes are `Post`, `Get`, `Put`, `Delete`, `Head`, `Trace`, `Search`, `Connect`, `PropFind`, `PropPatch`, `Patch`, `Mkcol`, `Copy`, `Move`, `Lock`, `Unlock`, `Options`, and `PostOrPut`. This list describes generated metadata. Verify the chosen verb with the host, client, and any intermediaries that will serve it.
 
-Put ordinary C# attribute lists after the documentation keys and before the declaration. Common examples include `[StandardExceptionHandling]`, `[Obsolete]`, and `[AiTool(Title = "Look up item")]` on supported targets. The generator supplies `[ServiceContract]` and `[OperationContract]` unless already present. It imports the framework Contracts namespace and `System.ServiceModel`. Qualify other attribute and enum names when required. Keep URL parameter attributes on the C# request properties.
+Put ordinary C# attribute lists after the documentation keys and before the declaration. Common examples include `[StandardExceptionHandling]`, `[Obsolete]`, and `[AiTool(Title = "Look up item")]` on supported targets. The generator supplies `[ServiceContract]` and `[OperationContract]` unless already present. It imports the framework Contracts namespace and `System.ServiceModel`. Qualify other attribute and enum names when required. Put URL parameter attributes on request properties in DSL or C#.
 
 ## Documentation metadata
 
@@ -83,6 +83,35 @@ GetItem();
 ```
 
 Values can appear on the key line or in an indented block. Comment markers in either form are part of the documentation text. Use `|` when indented text starts with a documentation key and a colon. Align keys at the same level, indent continuation lines consistently, and avoid duplicate keys. The generator keeps Markdown text in escaped XML documentation and emits plain-text documentation attributes for runtime discovery. Explicit `Summary`, `Description`, or `ExternalDocumentation` attributes take precedence over generated attributes of the same kind. Enable `GenerateDocumentationFile` if you want the compiler to write the XML documentation file.
+
+## Declare data classes
+
+Use `data Name { ... }` for a public class with read/write properties. A file can contain only data declarations, or it can place them before or after a service contract with braces. A brace-free service contract runs to the end of the file, so place any data declarations before it. All declarations share the file namespace, which defaults to the project's root namespace.
+
+```codecontract
+description: Selects and pages matching survey templates.
+data GetSurveyTemplatesRequest
+{
+    description: The number of matching records to skip.
+    int Offset = 0;
+
+    description: The maximum number of matching records to return.
+    int PageSize = 50;
+
+    description: Matches part of the template name. An empty string matches all names.
+    [DataMember(IsRequired = false)]
+    string Search = "";
+
+    description: Limits results to one lifecycle status when specified.
+    [DataMember(IsRequired = false)]
+    SurveyStatus Status = SurveyStatus.Unspecified;
+}
+
+description: Reports the outcome of the survey template lookup.
+data GetSurveyTemplatesResponse : BaseServiceResponse { }
+```
+
+Write each property as `Type Name;` or `Type Name = expression;`. Use C# syntax for types, initializers, and an optional base class after `:`. The generator adds `[DataContract]` and `[DataMember(IsRequired = true)]` unless the declaration provides those attributes explicitly. Use `[DataMember(IsRequired = false)]` for a member that older messages may omit. Initializers set values on normal construction. The deserializer determines how omitted members are populated.
 
 ## Highlight contract examples on the web
 

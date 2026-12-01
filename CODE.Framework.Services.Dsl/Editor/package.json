@@ -2,7 +2,7 @@
   "name": "codecontract",
   "displayName": "CODE Framework Contracts",
   "description": "Syntax highlighting for CODE Framework service contracts.",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "publisher": "code-framework",
   "engines": {
     "vscode": "^1.74.0"

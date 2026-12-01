@@ -88,3 +88,27 @@ test("registers as codecontract when loaded as a browser script", () => {
   const result = browserHighlighter.highlight("contract ITest\nPing;", { language: "codecontract" });
   assert.match(result.value, /<span class="hljs-title function_">Ping<\/span>/);
 });
+
+test("highlights data classes, properties, and default values without changing operation highlighting", () => {
+  const source = [
+    "data SurveyResponse : BaseServiceResponse",
+    "{",
+    "  description: The name shown on the --survey-- list.",
+    "  [DataMember(IsRequired = false)]",
+    '  string? Search = "https://example.test/--"; -- field comment',
+    "  global::System.Collections.Generic.List<int> Codes = new() { 1, 2 };",
+    "  int Count;",
+    "}",
+    "contract ISurvey { SurveyResponse GetSurvey; }",
+  ].join("\n");
+  const html = highlight(source);
+  assert.match(html, /<span class="hljs-keyword">data<\/span> <span class="hljs-title class_">SurveyResponse<\/span> : <span class="hljs-type">BaseServiceResponse<\/span>/);
+  assert.match(html, /<span class="hljs-attr">description<\/span>: The name shown on the --survey-- list\./);
+  assert.match(html, /<span class="hljs-title">DataMember<\/span>/);
+  assert.match(html, /<span class="hljs-type">string\?<\/span> <span class="hljs-property">Search<\/span>/);
+  assert.match(html, /<span class="hljs-string">&quot;https:\/\/example\.test\/--&quot;<\/span>/);
+  assert.match(html, /<span class="hljs-comment">-- field comment<\/span>/);
+  assert.match(html, /<span class="hljs-type">global::System\.Collections\.Generic\.List&lt;int&gt;<\/span> <span class="hljs-property">Codes<\/span>/);
+  assert.match(html, /<span class="hljs-property">Count<\/span>;/);
+  assert.match(html, /<span class="hljs-title function_">GetSurvey<\/span>;/);
+});

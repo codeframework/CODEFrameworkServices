@@ -19,30 +19,26 @@ contract ICatalogService
 }
 ```
 
-The generator emits `Task<GetItemResponse> GetItem(GetItemRequest request)`. The operation name stays `GetItem`. Declare the request and response in C#.
+The generator emits `Task<GetItemResponse> GetItem(GetItemRequest request)`. The operation name stays `GetItem`.
 
 ## 2. Define the messages and implement the operation
 
-Create `Sample.Contracts/CatalogMessages.cs`.
+Append these data declarations to `Sample.Contracts/ICatalogService.codecontract`, after the closing brace of the contract.
 
-```csharp
-using System.Runtime.Serialization;
-using CODE.Framework.Services.Contracts;
-
-namespace Sample.Contracts;
-
-[DataContract]
-public sealed class GetItemRequest
+```codecontract
+description: Identifies the catalog item to look up.
+data GetItemRequest
 {
-    [DataMember, RestUrlParameter]
-    public string Sku { get; set; } = string.Empty;
+    description: The catalog SKU to match exactly.
+    [RestUrlParameter]
+    string Sku = "";
 }
 
-[DataContract]
-public sealed class GetItemResponse : BaseServiceResponse
+description: Returns the catalog item's display name.
+data GetItemResponse : BaseServiceResponse
 {
-    [DataMember]
-    public string DisplayName { get; set; } = string.Empty;
+    description: The display name when an item was found.
+    string DisplayName = "";
 }
 ```
 

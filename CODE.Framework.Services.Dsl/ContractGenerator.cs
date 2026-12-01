@@ -36,12 +36,12 @@ public sealed class ContractGenerator : IIncrementalGenerator
             }
 
             output.CancellationToken.ThrowIfCancellationRequested();
-            var source = ContractEmitter.Emit(file.Contract!, project.RootNamespace);
+            var source = ContractEmitter.Emit(file.Definition!, project.RootNamespace);
             output.AddSource(GetHintName(file.Path, project.Directory), SourceText.From(source, Encoding.UTF8));
         });
     }
 
-    private static (string Path, ContractDefinition? Contract, Diagnostic? Error) ParseFile(AdditionalText file, CancellationToken cancellationToken)
+    private static (string Path, ContractFile? Definition, Diagnostic? Error) ParseFile(AdditionalText file, CancellationToken cancellationToken)
     {
         var source = file.GetText(cancellationToken);
         if (source == null)

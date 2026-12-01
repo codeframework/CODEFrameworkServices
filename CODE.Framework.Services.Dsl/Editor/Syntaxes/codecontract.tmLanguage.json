@@ -7,6 +7,7 @@
     { "include": "#comments" },
     { "include": "#rest-shortcut" },
     { "include": "#attributes" },
+    { "include": "#data" },
     { "include": "#declarations" }
   ],
   "repository": {
@@ -20,6 +21,43 @@
           "name": "comment.block.codecontract",
           "begin": "/\\*",
           "end": "\\*/"
+        }
+      ]
+    },
+    "data": {
+      "name": "meta.data.codecontract",
+      "begin": "\\b(data)[ \\t]+(@?[\\p{L}_]\\w*)[ \\t]*(?=[:{]|$)",
+      "end": "\\}",
+      "beginCaptures": {
+        "1": { "name": "storage.type.class.codecontract" },
+        "2": { "name": "entity.name.type.class.codecontract" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.section.block.end.codecontract" }
+      },
+      "patterns": [
+        { "include": "#documentation-fields" },
+        { "include": "#comments" },
+        { "include": "#attributes" },
+        {
+          "match": ":[ \\t]*(@?[\\p{L}_][\\w.:@]*(?:<[^;={}]+>)?)",
+          "captures": { "1": { "name": "storage.type.codecontract" } }
+        },
+        {
+          "match": "(@?[\\p{L}_][\\w.:@]*(?:<[^;={}]+>)?(?:\\?|\\[[,]*\\])*)[ \\t]+(@?[\\p{L}_]\\w*)(?=[ \\t]*[=;])",
+          "captures": {
+            "1": { "name": "storage.type.codecontract" },
+            "2": { "name": "variable.other.property.codecontract" }
+          }
+        },
+        {
+          "begin": "=",
+          "end": ";",
+          "patterns": [{ "include": "#attribute-values" }]
+        },
+        {
+          "name": "punctuation.separator.codecontract",
+          "match": "[{;]"
         }
       ]
     },
@@ -148,6 +186,11 @@
         {
           "begin": "\\[",
           "end": "\\]",
+          "patterns": [{ "include": "#attribute-values" }]
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
           "patterns": [{ "include": "#attribute-values" }]
         },
         {

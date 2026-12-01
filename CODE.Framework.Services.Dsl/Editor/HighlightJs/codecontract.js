@@ -31,39 +31,67 @@ function codeContract(hljs) {
   attributeValues.push(
     { begin: /\(/, end: /\)/, contains: attributeValues },
     { begin: /\[/, end: /\]/, contains: attributeValues },
+    { begin: /\{/, end: /\}/, contains: attributeValues },
   );
+
+  const documentation = [
+    {
+      scope: "string",
+      begin: [/^[ \t]*/, /summary|description|url/, /[ \t]*:[ \t]*/, /\|?/, /[ \t]*$/],
+      beginScope: { 2: "attr", 4: "operator" },
+      end: /^[ \t]*(?=\S)/,
+      returnEnd: true,
+      "on:begin": (match, response) => {
+        response.data.indent = match[1].length;
+        response.data.literal = match[4] === "|";
+      },
+      "on:end": (match, response) => {
+        const indent = match[0].length;
+        if (indent <= response.data.indent) return;
+        // In an implicit block, a recognized key starts the next field even at a deeper indent.
+        documentationKey.lastIndex = match.index + indent;
+        if (response.data.literal || !documentationKey.test(match.input)) response.ignoreMatch();
+      },
+      contains: markdown,
+    },
+    {
+      scope: "string",
+      begin: [/^[ \t]*/, /summary|description|externalDocumentation|url/, /[ \t]*:/],
+      beginScope: { 2: "attr" },
+      end: /$/,
+      contains: markdown,
+    },
+  ];
+  const attributes = {
+    scope: "meta",
+    begin: /\[/,
+    end: /\]/,
+    contains: [
+      { scope: "title", match: hljs.regex.concat(attributeName, /(?=[ \t]*[(,\]])/) },
+      ...attributeValues,
+    ],
+  };
+  const propertyType = hljs.regex.concat(attributeName, /(?:<[^;={}\r\n]+>)?(?:\?|\[[,]*\])*/);
+  const data = {
+    begin: [/\bdata\b/, space, identifier, /[ \t]*(?=[:{]|$)/],
+    beginScope: { 1: "keyword", 3: "title.class" },
+    end: /\}/,
+    contains: [
+      ...documentation,
+      ...comments,
+      attributes,
+      { match: [/:[ \t]*/, propertyType], scope: { 2: "type" } },
+      { match: [propertyType, space, hljs.regex.concat(identifier, /(?=[ \t]*[=;])/)], scope: { 1: "type", 3: "property" } },
+      { begin: /=/, end: /;/, contains: attributeValues },
+    ],
+  };
 
   return {
     name: "CODE Framework Contract",
     unicodeRegex: true,
     disableAutodetect: true,
     contains: [
-      {
-        scope: "string",
-        begin: [/^[ \t]*/, /summary|description|url/, /[ \t]*:[ \t]*/, /\|?/, /[ \t]*$/],
-        beginScope: { 2: "attr", 4: "operator" },
-        end: /^[ \t]*(?=\S)/,
-        returnEnd: true,
-        "on:begin": (match, response) => {
-          response.data.indent = match[1].length;
-          response.data.literal = match[4] === "|";
-        },
-        "on:end": (match, response) => {
-          const indent = match[0].length;
-          if (indent <= response.data.indent) return;
-          // In an implicit block, a recognized key starts the next field even at a deeper indent.
-          documentationKey.lastIndex = match.index + indent;
-          if (response.data.literal || !documentationKey.test(match.input)) response.ignoreMatch();
-        },
-        contains: markdown,
-      },
-      {
-        scope: "string",
-        begin: [/^[ \t]*/, /summary|description|externalDocumentation|url/, /[ \t]*:/],
-        beginScope: { 2: "attr" },
-        end: /$/,
-        contains: markdown,
-      },
+      ...documentation,
       ...comments,
       {
         match: [/\[[ \t]*/, /[a-zA-Z]+/, /[ \t]*\]/],
@@ -72,17 +100,10 @@ function codeContract(hljs) {
           if (!restVerbs.has(match[2].toLowerCase())) response.ignoreMatch();
         },
       },
-      {
-        scope: "meta",
-        begin: /\[/,
-        end: /\]/,
-        contains: [
-          { scope: "title", match: hljs.regex.concat(attributeName, /(?=[ \t]*[(,\]])/) },
-          ...attributeValues,
-        ],
-      },
+      attributes,
       { match: [/\bnamespace\b/, space, qualifiedName], scope: { 1: "keyword", 3: "title" } },
       { match: [/\bcontract\b/, space, identifier], scope: { 1: "keyword", 3: "title.class" }, relevance: 5 },
+      data,
       { scope: "keyword", match: /\b(?:async|sync)\b|>/ },
       { match: [qualifiedName, space, hljs.regex.concat(identifier, operationEnd)], scope: { 1: "type", 3: "title.function" } },
       { scope: "title.function", match: hljs.regex.concat(identifier, operationEnd) },

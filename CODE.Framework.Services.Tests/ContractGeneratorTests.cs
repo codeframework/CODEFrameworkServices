@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.Serialization;
 using System.ServiceModel;
 using System.Xml.Linq;
 using CODE.Framework.Services.Contracts;
@@ -354,6 +355,104 @@ public class ContractGeneratorTests
     }
 
     [Fact]
+    public void GeneratesDataClassesWithDefaultsDocumentationAndSerializationMetadata()
+    {
+        var input = new ContractText("Survey.codecontract", """
+            namespace Sample.Generated
+            contract ISurveyService { GetSurveyTemplates; }
+
+            description: Filters the authoring list.
+            data GetSurveyTemplatesRequest
+            {
+                description: The number of matches to skip.
+                int Offset = 0;
+                int PageSize = 50;
+                [DataMember(IsRequired = false, Name = "searchText")]
+                string Search = ""; -- Older callers can omit this member.
+                string? Status = null;
+                global::System.Collections.Generic.List<string> Tags = new() { "--any--", "//literal" };
+            }
+
+            [DataContract(Name = "templates")]
+            data GetSurveyTemplatesResponse : BaseServiceResponse { }
+            """);
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
+        Assert.Empty(diagnostics);
+        using var assemblyStream = new MemoryStream();
+        using var documentationStream = new MemoryStream();
+        var result = generated.Emit(assemblyStream, xmlDocumentationStream: documentationStream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var assembly = Assembly.Load(assemblyStream.ToArray());
+        var operation = assembly.GetType("Sample.Generated.ISurveyService").GetMethod("GetSurveyTemplates");
+        var request = Assert.Single(operation.GetParameters()).ParameterType;
+        var response = Assert.Single(operation.ReturnType.GetGenericArguments());
+        Assert.True(request.IsPublic && request.IsClass);
+        Assert.NotNull(request.GetCustomAttribute<DataContractAttribute>());
+        Assert.Equal("Filters the authoring list.", request.GetCustomAttribute<DescriptionAttribute>().Description);
+        Assert.Equal(typeof(BaseServiceResponse), response.BaseType);
+        Assert.Equal("templates", response.GetCustomAttribute<DataContractAttribute>().Name);
+
+        var instance = Activator.CreateInstance(request);
+        var pageSize = request.GetProperty("PageSize");
+        Assert.Equal(50, pageSize.GetValue(instance));
+        Assert.True(pageSize.GetCustomAttribute<DataMemberAttribute>().IsRequired);
+        var search = request.GetProperty("Search");
+        Assert.Equal(string.Empty, search.GetValue(instance));
+        var searchMetadata = search.GetCustomAttribute<DataMemberAttribute>();
+        Assert.False(searchMetadata.IsRequired);
+        Assert.Equal("searchText", searchMetadata.Name);
+        Assert.Null(request.GetProperty("Status").GetValue(instance));
+        Assert.Equal(new[] { "--any--", "//literal" }, (List<string>)request.GetProperty("Tags").GetValue(instance));
+
+        var serializer = new DataContractSerializer(request);
+        using var messageStream = new MemoryStream();
+        serializer.WriteObject(messageStream, instance);
+        messageStream.Position = 0;
+        var message = XElement.Load(messageStream);
+        var wireNamespace = message.Name.Namespace;
+        message.Element(wireNamespace + "searchText").Remove();
+        using var olderMessage = message.CreateReader();
+        Assert.Equal(50, pageSize.GetValue(serializer.ReadObject(olderMessage)));
+        message.Element(wireNamespace + "PageSize").Remove();
+        using var incompleteMessage = message.CreateReader();
+        Assert.Throws<SerializationException>(() => serializer.ReadObject(incompleteMessage));
+
+        documentationStream.Position = 0;
+        var xml = XDocument.Load(documentationStream);
+        var offset = Assert.Single(xml.Descendants("member"), member => member.Attribute("name").Value.EndsWith(".Offset", StringComparison.Ordinal));
+        Assert.Equal("The number of matches to skip.", offset.Element("description").Value);
+    }
+
+    [Fact]
+    public void GeneratesStandaloneDataInTheProjectNamespace()
+    {
+        var input = new ContractText("Requests.codecontract", "data PingRequest { int Sequence; }\ndata OtherRequest { }");
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(generated.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        var request = generated.GetTypeByMetadataName($"{SurveyNamespace}.PingRequest");
+        Assert.Equal(SpecialType.System_Int32, Assert.IsAssignableFrom<IPropertySymbol>(Assert.Single(request.GetMembers("Sequence"))).Type.SpecialType);
+        Assert.NotNull(generated.GetTypeByMetadataName($"{SurveyNamespace}.OtherRequest"));
+    }
+
+    [Theory]
+    [InlineData("data Request { int Value = ; }", ";")]
+    [InlineData("data Request { int Value = 1 }", "}")]
+    [InlineData("data Request { string Value }", "}")]
+    public void ReportsInvalidDataMembersAtTheDslLocation(string source, string invalidToken)
+    {
+        var input = new ContractText("InvalidData.codecontract", source);
+        var result = CreateDriver(input, SurveyNamespace).RunGenerators(CreateCompilation()).GetRunResult();
+
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("CODESVC001", diagnostic.Id);
+        Assert.Equal(input.Path, diagnostic.Location.GetLineSpan().Path);
+        Assert.Equal(invalidToken, input.GetText().ToString(diagnostic.Location.SourceSpan));
+    }
+
+    [Fact]
     public void ReusesParsingWhenOnlyCSharpChanges()
     {
         var input = new ContractText("Survey.codecontract", SurveyContract);
@@ -380,6 +479,7 @@ public class ContractGeneratorTests
             MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
             MetadataReference.CreateFromFile(Path.Combine(runtimeDirectory, "System.Runtime.dll")),
             MetadataReference.CreateFromFile(Path.Combine(runtimeDirectory, "netstandard.dll")),
+            MetadataReference.CreateFromFile(typeof(DataContractAttribute).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(RestAttribute).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(ServiceContractAttribute).Assembly.Location)
         ];
