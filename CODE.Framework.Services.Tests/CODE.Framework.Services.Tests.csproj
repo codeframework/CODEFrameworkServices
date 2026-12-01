@@ -15,5 +15,6 @@
     <ProjectReference Include="..\CODE.Framework.Services.Client\CODE.Framework.Services.Client.csproj" />
     <ProjectReference Include="..\CODE.Framework.Services.Dsl\CODE.Framework.Services.Dsl.csproj" />
     <ProjectReference Include="..\CODE.Framework.Services.Server.AspNetCore\CODE.Framework.Services.Server.AspNetCore.csproj" />
+    <ProjectReference Include="..\Sample.Services.Implementation\Sample.Services.Implementation.csproj" />
   </ItemGroup>
 </Project>

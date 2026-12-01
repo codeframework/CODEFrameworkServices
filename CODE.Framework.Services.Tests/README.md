@@ -14,6 +14,8 @@ The HTTP fixture starts real Kestrel on an operating-system-assigned loopback po
 
 Coverage includes POST/GET/PUT/DELETE, inline and named URL parameters, Unicode and reserved characters, binary files and headers, standard server failure responses, concurrent request isolation, in-process configuration, and direct generated-proxy dispatch (reference/value/void/task returns and exceptions).
 
+The sample authentication regression verifies that `POST /api/users/authenticate` accepts credentials in a JSON body and the former GET route with credentials in the path returns 404.
+
 Assertions remain outside ServiceClient.Call callbacks because the current implementation swallows callback exceptions. Test parallelization is disabled because framework configuration and caches are static; one test explicitly exercises concurrent HTTP calls. Synchronous HTTP calls run on workers only to bound test waiting, not to claim async client support. Use `dotnet test --blame-hang --blame-hang-timeout 60s` as an additional process-level guard in CI.
 
 This is a baseline for currently supported behavior, not a declaration that all IL is verifiable or all interface shapes work. The direct proxy pending-task test verifies forwarding; AsyncServiceTests separately exercises real async REST and in-process calls. Legacy exception swallowing is characterized for compatibility, not recommended for new calls. Inherited/generic interfaces remain separate work.

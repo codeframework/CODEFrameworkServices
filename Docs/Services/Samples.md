@@ -26,6 +26,13 @@ dotnet run --project Sample.Client.Console
 
 With the checked-in settings, the first request returns 401 and the second returns the customer response with HTTP 200. In Swagger UI, use **Authorize** with `sample-customer-api-key` for customer operations. The console sample supplies that demo key automatically and pauses between calls. The Razor Pages caller in `Sample.Client.Web` shows client configuration in an ASP.NET Core application. The sample host also exposes `/mcp`, where the customer lookup tool requires the demo key for execution.
 
+The sample user service accepts `POST /api/users/authenticate` with `userName`, `password`, and optional `rememberMe` in the JSON body. Use dummy values with the local demo and HTTPS when sending real credentials.
+
+```powershell
+$body = @{ userName = 'demo@example.com'; password = 'demo-password'; rememberMe = $false } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri 'http://localhost:5008/api/users/authenticate' -ContentType 'application/json' -Body $body
+```
+
 ## Try in-process execution
 
 ```powershell
