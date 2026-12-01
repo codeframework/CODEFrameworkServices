@@ -8,7 +8,7 @@ dotnet test CODE.Framework.Services.Tests/CODE.Framework.Services.Tests.csproj
 
 All dependencies are public. If a machine-level private feed prevents restore, use `dotnet restore CODE.Framework.Services.Tests/CODE.Framework.Services.Tests.csproj --source https://api.nuget.org/v3/index.json`, then run the test command with `--no-restore`.
 
-To run just the DSL generator tests, add `--filter FullyQualifiedName~ContractGeneratorTests`. These tests cover comment markers in code, documentation values, and C# attribute strings.
+To run just the DSL generator tests, add `--filter FullyQualifiedName~ContractGeneratorTests`. These tests cover operation signatures with or without empty parentheses and comment markers in code, documentation values, and C# attribute strings.
 
 The HTTP fixture starts real Kestrel on an operating-system-assigned loopback port, using CODE Framework's service registration and routing. No external service, fixed port, credentials, or mock transport is required. Tests check a server-generated identity, calculated responses, and independently recorded server executions. The fixture shuts down the host after the class completes.
 

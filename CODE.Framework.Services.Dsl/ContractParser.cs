@@ -64,7 +64,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         var firstName = ReadQualifiedName();
         string name;
         string response;
-        if (Current.IsKind(SyntaxKind.OpenParenToken))
+        if (Current.Kind() is SyntaxKind.OpenParenToken or SyntaxKind.SemicolonToken)
         {
             if (firstName.Contains("."))
                 throw new ContractSyntaxException("An operation name must be a single identifier.", TextSpan.FromBounds(nameToken.SpanStart, Current.SpanStart));
@@ -78,16 +78,20 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
             name = ReadIdentifier("an operation name");
         }
 
-        Expect(SyntaxKind.OpenParenToken, "'('");
-        var request = Current.IsKind(SyntaxKind.CloseParenToken) ? $"{name}Request" : ReadQualifiedName();
-        if (Current.IsKind(SyntaxKind.CommaToken)) throw Error("An operation takes exactly one request type.");
-        Expect(SyntaxKind.CloseParenToken, "')' after the request type");
+        string? request = null;
+        if (Accept(SyntaxKind.OpenParenToken))
+        {
+            if (!Current.IsKind(SyntaxKind.CloseParenToken)) request = ReadQualifiedName();
+            if (Current.IsKind(SyntaxKind.CommaToken)) throw Error("An operation takes exactly one request type.");
+            Expect(SyntaxKind.CloseParenToken, "')' after the request type");
+        }
+
         Expect(SyntaxKind.SemicolonToken, "';'");
 
         if (!metadata.HasAttribute("Rest"))
             metadata.AddAttribute("Rest", FormatRestAttribute(InferRestVerb(nameToken.ValueText)));
 
-        return new OperationDefinition(name, isAsync, request, response, metadata);
+        return new OperationDefinition(name, isAsync, request ?? $"{name}Request", response, metadata);
     }
 
     private DeclarationMetadata ReadMetadata(bool isOperation)

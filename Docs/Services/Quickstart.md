@@ -15,7 +15,7 @@ contract ICatalogService
     summary: Looks up an item by SKU.
     description: Returns the display name for the requested SKU.
     [Rest(Method = RestMethods.Get, Name = "item")]
-    GetItem();
+    GetItem;
 }
 ```
 

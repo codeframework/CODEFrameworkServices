@@ -105,6 +105,7 @@ public class ContractGeneratorTests
     }
 
     [Theory]
+    [InlineData("Ping;", "PingResponse", "PingRequest", true, RestMethods.Post, null)]
     [InlineData("Ping();", "PingResponse", "PingRequest", true, RestMethods.Post, null)]
     [InlineData("PingResponse Ping(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Post, null)]
     [InlineData("[post] Ping();", "PingResponse", "PingRequest", true, RestMethods.Post, null)]
@@ -112,8 +113,10 @@ public class ContractGeneratorTests
     [InlineData("async Ping();", "PingResponse", "PingRequest", true, RestMethods.Post, null)]
     [InlineData("sync Ping();", "PingResponse", "PingRequest", false, RestMethods.Post, null)]
     [InlineData("[get] >Ping();", "PingResponse", "PingRequest", false, RestMethods.Get, null)]
+    [InlineData("[get] >Ping; -- Synchronous health check.", "PingResponse", "PingRequest", false, RestMethods.Get, null)]
     [InlineData("> OtherResponse Ping(OtherRequest);", "OtherResponse", "OtherRequest", false, RestMethods.Post, null)]
     [InlineData("OtherResponse Ping();", "OtherResponse", "PingRequest", true, RestMethods.Post, null)]
+    [InlineData("OtherResponse Ping;", "OtherResponse", "PingRequest", true, RestMethods.Post, null)]
     [InlineData("Ping(OtherRequest);", "PingResponse", "OtherRequest", true, RestMethods.Post, null)]
     [InlineData("[Summary(\"Health check\")] Ping();", "PingResponse", "PingRequest", true, RestMethods.Post, null)]
     [InlineData("[Rest(Name = \"health\")] Ping();", "PingResponse", "PingRequest", true, RestMethods.Post, "health")]
@@ -154,6 +157,7 @@ public class ContractGeneratorTests
     [Theory]
     [InlineData("[Get] Response Ping(Request, OtherRequest);", ",")]
     [InlineData("[Get] Health.Ping();", "Health.Ping")]
+    [InlineData("[Get] Health.Ping;", "Health.Ping")]
     [InlineData("[Get] sync >Ping();", ">")]
     [InlineData("[Get] >async Ping();", "async")]
     [InlineData("[1] Response Ping(Request);", "[1]")]

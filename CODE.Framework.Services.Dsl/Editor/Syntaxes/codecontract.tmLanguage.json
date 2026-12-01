@@ -48,7 +48,7 @@
           "match": "\\bsync\\b|>"
         },
         {
-          "match": "(@?[\\p{L}_][\\w]*(?:\\.@?[\\p{L}_][\\w]*)*)[ \\t]+(@?[\\p{L}_][\\w]*)(?=[ \\t]*\\()",
+          "match": "(@?[\\p{L}_][\\w]*(?:\\.@?[\\p{L}_][\\w]*)*)[ \\t]+(@?[\\p{L}_][\\w]*)(?=[ \\t]*[(;])",
           "captures": {
             "1": { "name": "storage.type.codecontract" },
             "2": { "name": "entity.name.function.codecontract" }
@@ -56,7 +56,7 @@
         },
         {
           "name": "entity.name.function.codecontract",
-          "match": "@?[\\p{L}_][\\w]*(?=[ \\t]*\\()"
+          "match": "@?[\\p{L}_][\\w]*(?=[ \\t]*[(;])"
         },
         {
           "name": "meta.parameters.codecontract",

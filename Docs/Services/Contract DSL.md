@@ -28,7 +28,7 @@ namespace MyCompany.Contracts
 contract ICatalogService
 {
     -- Catalog operations
-    GetItem();
+    GetItem;
     async FindItem(FindItemRequest);
     ItemResponse GetBySku(GetItemRequest);
     sync ItemResponse GetCachedItem(GetItemRequest);
@@ -38,13 +38,13 @@ contract ICatalogService
 
 | Declaration | Generated C# signature |
 | --- | --- |
-| `GetItem();` | `Task<GetItemResponse> GetItem(GetItemRequest request);` |
+| `GetItem;` or `GetItem();` | `Task<GetItemResponse> GetItem(GetItemRequest request);` |
 | `async FindItem(FindItemRequest);` | `Task<FindItemResponse> FindItem(FindItemRequest request);` |
 | `ItemResponse GetBySku(GetItemRequest);` | `Task<ItemResponse> GetBySku(GetItemRequest request);` |
 | `sync ItemResponse GetCachedItem(GetItemRequest);` | `ItemResponse GetCachedItem(GetItemRequest request);` |
 | `[Get] >Ping();` | `PingResponse Ping(PingRequest request);` |
 
-An omitted response or request type defaults to the operation name plus `Response` or `Request`. Empty parentheses still produce one request parameter. A declaration accepts one optional modifier. The default and `async` produce `Task<TResponse>`. Both `sync` and `>` produce a direct response. Operation names are emitted exactly as written.
+An omitted response or request type defaults to the operation name plus `Response` or `Request`. You can omit empty parentheses, including in a declaration with an explicit response type such as `ItemResponse GetItem;`. Both forms generate one request parameter. Put an explicit request type in parentheses. A declaration accepts one optional modifier. The default and `async` produce `Task<TResponse>`. Both `sync` and `>` produce a direct response. Operation names are emitted exactly as written.
 
 Message type names may be simple identifiers or dot-qualified names that resolve in C#. The grammar accepts message names and one request type per operation. Use named message classes for collections, nullable fields, and other complex payloads. Handwritten C# contracts are available when you need a signature outside the DSL grammar.
 

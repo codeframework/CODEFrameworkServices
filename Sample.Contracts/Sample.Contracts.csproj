@@ -15,7 +15,7 @@
 	<ItemGroup>
 		<ProjectReference Include="..\CODE.Framework.Services.Contracts\CODE.Framework.Services.Contracts.csproj" />
 		<ProjectReference Include="..\CODE.Framework.Services.Dsl\CODE.Framework.Services.Dsl.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-		<AdditionalFiles Include="*.codecontract" />
+		<AdditionalFiles Include="**\*.codecontract" />
 	</ItemGroup>
 
 </Project>
