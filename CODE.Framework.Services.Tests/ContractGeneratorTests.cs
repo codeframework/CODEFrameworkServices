@@ -271,22 +271,31 @@ public class ContractGeneratorTests
     }
 
     [Fact]
-    public void IgnoresLineCommentsAndPreservesLiteralDocumentation()
+    public void IgnoresCommentsOutsideDocumentationAndAttributeStrings()
     {
         var input = new ContractText("Comments.codecontract", """
             -- Header
-            contract ICommentService
+            contract ICommentService -- The contract is unbraced.
             // Internal comment about the operation.
             [Get]
               ------ Nothing to close.
-            Ping();
+            >Ping(); -- synchronous!
+
+            description: Checks service availability and returns the --running-- build version.
+            \\ This line is separate from the description.
+            PingResponse CheckInline(PingRequest);
 
             description:
               First line.
-              -- Omit this line from the description.
-              // Omit this one too.
+              -- Documentation with dashes.
+              // Documentation with slashes.
+              \\ Documentation with backslashes.
               Second line.
-            PingResponse Check(PingRequest);
+            [Rest(Method = RestMethods.Get, -- This comment contains a closing bracket ].
+              \\ The route options continue below.
+              Name = "health")]
+            [AiTool(Description = @"https://example.com/a--b\\c")]
+            PingResponse Check(PingRequest);\\Backslashes can immediately follow code.
 
             description: |
               Use this separator in Markdown.
@@ -304,14 +313,25 @@ public class ContractGeneratorTests
 
         var contract = Assembly.Load(assemblyStream.ToArray()).GetType($"{SurveyNamespace}.ICommentService", throwOnError: true);
         Assert.Null(contract.GetCustomAttribute<DescriptionAttribute>());
-        Assert.Null(contract.GetMethod("Ping").GetCustomAttribute<DescriptionAttribute>());
-        var description = contract.GetMethod("Check").GetCustomAttribute<DescriptionAttribute>().Description;
-        Assert.Contains("First line.", description);
-        Assert.Contains("Second line.", description);
-        Assert.DoesNotContain("Omit", description);
+        var ping = contract.GetMethod("Ping");
+        Assert.Null(ping.GetCustomAttribute<DescriptionAttribute>());
+        Assert.Equal(typeof(PingResponse), ping.ReturnType);
+        Assert.Equal(RestMethods.Get, ping.GetCustomAttribute<RestAttribute>().Method);
+        var inline = contract.GetMethod("CheckInline").GetCustomAttribute<DescriptionAttribute>().Description;
+        Assert.Equal("Checks service availability and returns the --running-- build version.", inline);
+
+        var check = contract.GetMethod("Check");
+        Assert.Equal("health", check.GetCustomAttribute<RestAttribute>().Name);
+        Assert.Equal(@"https://example.com/a--b\\c", check.GetCustomAttribute<AiToolAttribute>().Description);
 
         documentationStream.Position = 0;
         var xml = XDocument.Load(documentationStream);
+        var documentedCheck = Assert.Single(xml.Descendants("member"), member => member.Attribute("name").Value.Contains(".Check("));
+        var description = documentedCheck.Element("description").Value;
+        Assert.Contains("-- Documentation with dashes.", description);
+        Assert.Contains("// Documentation with slashes.", description);
+        Assert.Contains(@"\\ Documentation with backslashes.", description);
+        Assert.Contains("Second line.", description);
         var markdown = Assert.Single(xml.Descendants("member"), member => member.Attribute("name").Value.Contains(".CheckMarkdown("));
         Assert.Contains("---", markdown.Element("description").Value);
     }

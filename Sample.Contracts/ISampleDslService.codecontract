@@ -3,8 +3,8 @@ description: Use the sample service to check availability and retrieve customer 
 contract ISampleDslService
 
 --- Standard PING feature all our services have ------------------------
-description: Checks service availability and returns the running build version.
-[Get] >Ping();
+description: Checks service availability and returns the --running-- build version.
+[Get] >Ping(); -- synchronous!
 
 --- CUSTOMER OPERATIONS ------------------------------------------------
 description:

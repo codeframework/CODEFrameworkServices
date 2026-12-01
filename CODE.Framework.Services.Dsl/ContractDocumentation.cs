@@ -33,7 +33,7 @@ internal sealed class ContractDocumentation
     private static bool IsLineComment(string line)
     {
         var trimmed = line.TrimStart();
-        return trimmed.StartsWith("--", StringComparison.Ordinal) || trimmed.StartsWith("//", StringComparison.Ordinal);
+        return trimmed.StartsWith("--", StringComparison.Ordinal) || trimmed.StartsWith("//", StringComparison.Ordinal) || trimmed.StartsWith("\\\\", StringComparison.Ordinal);
     }
 
     private static string? ReadKey(string line, int expectedIndent)
@@ -123,12 +123,6 @@ internal sealed class ContractDocumentation
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var line = Current;
-                if (!explicitLiteral && IsLineComment(line))
-                {
-                    _lineNumber++;
-                    continue;
-                }
-
                 if (string.IsNullOrWhiteSpace(line))
                 {
                     lines.Add(string.Empty);

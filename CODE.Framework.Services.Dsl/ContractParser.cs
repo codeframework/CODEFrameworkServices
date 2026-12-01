@@ -16,7 +16,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
 
     private static readonly string[] RestPrefixes = RestVerbs.Keys.OrderByDescending(verb => verb.Length).ToArray();
 
-    private readonly List<int> _dashCommentOffsets = [];
+    private readonly List<int> _customCommentOffsets = [];
     private IEnumerator<SyntaxToken> _tokens = SyntaxFactory.ParseTokens(text).GetEnumerator();
 
     private SyntaxToken Current => _tokens.Current;
@@ -111,7 +111,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
     private string ReadAttributeList(bool allowRestShortcut, HashSet<string> attributeNames)
     {
         var start = Current.SpanStart;
-        var firstCommentIndex = _dashCommentOffsets.Count;
+        var firstCommentIndex = _customCommentOffsets.Count;
         Advance();
         var first = Current.Text;
         var depth = 1;
@@ -162,12 +162,12 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
     private string ReadAttributeText(int start, int end, int firstCommentIndex)
     {
         var attributeText = text.Substring(start, end - start);
-        if (firstCommentIndex == _dashCommentOffsets.Count) return attributeText;
+        if (firstCommentIndex == _customCommentOffsets.Count) return attributeText;
 
         var converted = new StringBuilder(attributeText);
-        for (var index = firstCommentIndex; index < _dashCommentOffsets.Count; index++)
+        for (var index = firstCommentIndex; index < _customCommentOffsets.Count; index++)
         {
-            var offset = _dashCommentOffsets[index] - start;
+            var offset = _customCommentOffsets[index] - start;
             converted[offset] = '/';
             converted[offset + 1] = '/';
         }
@@ -222,15 +222,20 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         {
             cancellationToken.ThrowIfCancellationRequested();
             _tokens.MoveNext();
-            if (!Current.IsKind(SyntaxKind.MinusMinusToken)) return;
+            var token = Current;
+            if (!StartsCustomComment(token)) return;
 
-            var line = source.Lines.GetLineFromPosition(Current.SpanStart);
-            var precedingText = source.ToString(TextSpan.FromBounds(line.Start, Current.SpanStart));
-            if (!string.IsNullOrWhiteSpace(precedingText)) return;
-
-            _dashCommentOffsets.Add(Current.SpanStart);
+            var line = source.Lines.GetLineFromPosition(token.SpanStart);
+            _customCommentOffsets.Add(token.SpanStart);
             ResumeTokensAt(line.EndIncludingLineBreak);
         }
+    }
+
+    private bool StartsCustomComment(SyntaxToken token)
+    {
+        if (token.IsKind(SyntaxKind.MinusMinusToken)) return true;
+        var position = token.SpanStart;
+        return token.IsKind(SyntaxKind.BadToken) && position + 1 < text.Length && text[position] == '\\' && text[position + 1] == '\\';
     }
 
     private void ResumeTokensAt(int position)

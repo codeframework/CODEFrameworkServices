@@ -52,6 +52,8 @@
 - Client behavior: https://docs.codeframework.io/Calling-REST-Services-through-ServiceClient
 - Published documentation may describe older implementations and targets. Use it for architectural intent, and verify current behavior against this solution's source and tests.
 
+When changing developer-facing behavior, update the matching Services guide, examples, and test instructions in the same change. Check DSL grammar, generated signatures, and metadata against the generator and its tests. Keep the developer guide in `Docs` in this checkout. When adding or moving articles, update `Docs/toc.json` and the `Docs` solution folder in `CODE.Framework.sln`. Verify relative links, diagrams, and existing public routes and heading anchors before finishing.
+
 ## Coding style
 
 - C# preference: Avoid hand-written partial classes. Keep each class in its main code file unless explicitly requested otherwise. Leave tool-generated partial classes alone when required by their generator.

@@ -12,10 +12,9 @@
   "repository": {
     "comments": {
       "patterns": [
-        { "include": "#line-comments" },
         {
-          "name": "comment.line.double-slash.codecontract",
-          "match": "//.*$"
+          "name": "comment.line.codecontract",
+          "match": "(?:--|//|\\\\\\\\).*$"
         },
         {
           "name": "comment.block.codecontract",
@@ -23,10 +22,6 @@
           "end": "\\*/"
         }
       ]
-    },
-    "line-comments": {
-      "name": "comment.line.codecontract",
-      "match": "^[ \\t]*(?:--|//).*$"
     },
     "declarations": {
       "patterns": [
@@ -192,15 +187,12 @@
         {
           "name": "meta.documentation.literal.codecontract",
           "begin": "^([ \\t]*)(summary|description|url)[ \\t]*(:)[ \\t]*$",
-          "end": "^(?![ \\t]*(?:--|//))(?:(?!\\1[ \\t]+|[ \\t]*$)|[ \\t]*(?:summary|description|externalDocumentation|url)[ \\t]*:)",
+          "end": "^(?:(?!\\1[ \\t]+|[ \\t]*$)|[ \\t]*(?:summary|description|externalDocumentation|url)[ \\t]*:)",
           "beginCaptures": {
             "2": { "name": "entity.name.tag.documentation.codecontract" },
             "3": { "name": "punctuation.separator.key-value.codecontract" }
           },
-          "patterns": [
-            { "include": "#line-comments" },
-            { "include": "#markdown" }
-          ]
+          "patterns": [{ "include": "#markdown" }]
         },
         {
           "begin": "^[ \\t]*(summary|description|externalDocumentation|url)[ \\t]*(:)",

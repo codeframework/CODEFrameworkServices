@@ -3,6 +3,12 @@ All components related to CODE Framework Service/API features.
 
 Fore more information about CODE Framework services see also: https://docs.codeframework.io/Understanding-Services-Core
 
+Start with the [Services Developer Guide](Docs/Services/index.md) for a complete walkthrough of contracts, hosting, and clients.
+
+## Service contract DSL
+
+Declare service interfaces in `.codecontract` files. The Roslyn generator produces the C# interface at build time, while request and response messages and implementations stay in C#. See the [sample declaration](Sample.Contracts/ISampleDslService.codecontract) and its [contracts project](Sample.Contracts/Sample.Contracts.csproj) for analyzer registration and the `AdditionalFiles` item. The checked-in DSL implementation is a skeleton. The web host runs the working customer and user services.
+
 ## API keys
 
 REST services can opt into API-key validation through an `IApiKeyHandler` from `CODE.Framework.Services.Server.AspNetCore`:
