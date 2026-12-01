@@ -54,6 +54,8 @@
 
 When changing developer-facing behavior, update the matching Services guide, examples, and test instructions in the same change. Check DSL grammar, generated signatures, and metadata against the generator and its tests. Keep the developer guide in `Docs` in this checkout. When adding or moving articles, update `Docs/toc.json` and the `Docs` solution folder in `CODE.Framework.sln`. Verify relative links, diagrams, and existing public routes and heading anchors before finishing.
 
+When changing `.codecontract` syntax, keep the highlight.js definition (`CODE.Framework.Services.Dsl/Editor/HighlightJs/codecontract.js`) and the TextMate grammar (`CODE.Framework.Services.Dsl/Editor/Syntaxes/codecontract.tmLanguage.json`) in sync in the same change. Cover changed highlighting behavior in the highlight.js tests and run them. Tag DSL examples in Markdown with the `codecontract` fence language.
+
 ## Coding style
 
 - C# preference: Avoid hand-written partial classes. Keep each class in its main code file unless explicitly requested otherwise. Leave tool-generated partial classes alone when required by their generator.

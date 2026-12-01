@@ -6,7 +6,7 @@ This tutorial adds a small catalog API to the Services solution's existing sampl
 
 Create `Sample.Contracts/ICatalogService.codecontract`. The sample contracts project already includes root-level `.codecontract` files and references the generator.
 
-```text
+```codecontract
 namespace Sample.Contracts
 
 summary: Looks up catalog items.

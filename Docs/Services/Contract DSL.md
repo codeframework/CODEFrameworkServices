@@ -22,7 +22,7 @@ Use `**/*.codecontract` if declarations live in subfolders. The generator projec
 
 Place the optional `namespace MyCompany.Contracts` first, without a semicolon. If omitted, the generator uses the project's `RootNamespace` when available, otherwise the global namespace. Write `contract` followed by an interface name. The operation list can be enclosed in a pair of braces. Every operation ends in a semicolon. Outside documentation values and quoted strings, `--`, `\\`, and `//` start a comment that runs to the end of the line.
 
-```text
+```codecontract
 namespace MyCompany.Contracts
 
 contract ICatalogService
@@ -52,7 +52,7 @@ Message type names may be simple identifiers or dot-qualified names that resolve
 
 Use `[Get]`, `[Put]`, or another REST shortcut on an operation to select its verb explicitly. You can also use a full C# attribute to set the verb, route name, or authorization metadata.
 
-```text
+```codecontract
 [Rest(Method = RestMethods.Get, Name = "item")]
 GetItem();
 
@@ -70,7 +70,7 @@ Put ordinary C# attribute lists after the documentation keys and before the decl
 
 Place documentation directly above the interface or operation it describes, before any attributes. Use `summary` for a short label, `description` for usage detail, and `externalDocumentation` for a related URL. The nested `url` is required and the nested `description` is optional.
 
-```text
+```codecontract
 summary: Retrieves a catalog item.
 description: |
   Use the item's **SKU** as the lookup key.
@@ -83,6 +83,23 @@ GetItem();
 ```
 
 Values can appear on the key line or in an indented block. Comment markers in either form are part of the documentation text. Use `|` when indented text starts with a documentation key and a colon. Align keys at the same level, indent continuation lines consistently, and avoid duplicate keys. The generator keeps Markdown text in escaped XML documentation and emits plain-text documentation attributes for runtime discovery. Explicit `Summary`, `Description`, or `ExternalDocumentation` attributes take precedence over generated attributes of the same kind. Enable `GenerateDocumentationFile` if you want the compiler to write the XML documentation file.
+
+## Highlight contract examples on the web
+
+Register `CODE.Framework.Services.Dsl/Editor/HighlightJs/codecontract.js` from the Services repository with highlight.js 11 to style `codecontract` code blocks. It recognizes operation declarations, REST shortcuts, C# attributes, comments, and inline Markdown in documentation values.
+
+On a web page that already loads highlight.js and a theme, serve `codecontract.js` and load it after highlight.js. The script registers the language before `highlightAll()` runs.
+
+```html
+<pre><code class="language-codecontract">contract ISurveyService
+[Get] &gt;Ping;
+GetSurveyTemplates;</code></pre>
+
+<script src="/js/codecontract.js"></script>
+<script>hljs.highlightAll();</script>
+```
+
+For server-side rendering, load `highlight.js/lib/core` and pass the module exported by `codecontract.js` to `hljs.registerLanguage("codecontract", codeContract)`. Use `codecontract` as the fence language in Markdown renderers configured to use that highlight.js instance.
 
 ## Inspect output and diagnose build errors
 

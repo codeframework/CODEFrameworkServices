@@ -1,0 +1,98 @@
+// Language definition for highlight.js 11.
+function codeContract(hljs) {
+  const identifier = /@?[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{Nd}\p{Mn}\p{Mc}\p{Pc}\p{Cf}]*/;
+  const qualifiedName = `${identifier.source}(?:\\.${identifier.source})*`;
+  const attributeName = `${identifier.source}(?:(?:::|\\.)${identifier.source})*`;
+  const space = /[ \t]+/;
+  const operationEnd = /(?=[ \t]*[(;])/;
+  const restVerbs = new Set([
+    "post", "get", "put", "delete", "head", "trace", "search", "connect", "propfind",
+    "proppatch", "patch", "mkcol", "copy", "move", "lock", "unlock", "options", "postorput",
+  ]);
+  const comments = [hljs.COMMENT(/--|\/\/|\\\\/, /$/), hljs.C_BLOCK_COMMENT_MODE];
+  const markdown = [
+    { scope: "code", match: /(`+)[^`\r\n]+\1/ },
+    { scope: "strong", match: /(?:\*\*[^*\r\n]+\*\*|__[^_\r\n]+__)/ },
+    { scope: "emphasis", match: /(?:\*[^*\r\n]+\*|_[^_\r\n]+_)/ },
+    { scope: "link", match: /\[[^\]\r\n]+\]\([^\r\n)]+\)|https?:\/\/[^\s<>()]+/ },
+  ];
+  const documentationKey = /(?:summary|description|externalDocumentation|url)[ \t]*:/y;
+  const attributeValues = [
+    ...comments,
+    hljs.END_SAME_AS_BEGIN({ scope: "string", begin: /("{3,})/, end: /("{3,})/ }),
+    { scope: "string", begin: /@"/, end: /"/, contains: [{ match: /""/ }] },
+    hljs.QUOTE_STRING_MODE,
+    hljs.APOS_STRING_MODE,
+    { scope: "attr", match: hljs.regex.concat(identifier, /(?=[ \t]*=(?!=))/) },
+    { match: [/\bRestMethods/, /\./, identifier], scope: { 1: "type", 3: "literal" } },
+    { scope: "literal", match: /\b(?:true|false|null)\b/ },
+    hljs.C_NUMBER_MODE,
+  ];
+  attributeValues.push(
+    { begin: /\(/, end: /\)/, contains: attributeValues },
+    { begin: /\[/, end: /\]/, contains: attributeValues },
+  );
+
+  return {
+    name: "CODE Framework Contract",
+    unicodeRegex: true,
+    disableAutodetect: true,
+    contains: [
+      {
+        scope: "string",
+        begin: [/^[ \t]*/, /summary|description|url/, /[ \t]*:[ \t]*/, /\|?/, /[ \t]*$/],
+        beginScope: { 2: "attr", 4: "operator" },
+        end: /^[ \t]*(?=\S)/,
+        returnEnd: true,
+        "on:begin": (match, response) => {
+          response.data.indent = match[1].length;
+          response.data.literal = match[4] === "|";
+        },
+        "on:end": (match, response) => {
+          const indent = match[0].length;
+          if (indent <= response.data.indent) return;
+          // In an implicit block, a recognized key starts the next field even at a deeper indent.
+          documentationKey.lastIndex = match.index + indent;
+          if (response.data.literal || !documentationKey.test(match.input)) response.ignoreMatch();
+        },
+        contains: markdown,
+      },
+      {
+        scope: "string",
+        begin: [/^[ \t]*/, /summary|description|externalDocumentation|url/, /[ \t]*:/],
+        beginScope: { 2: "attr" },
+        end: /$/,
+        contains: markdown,
+      },
+      ...comments,
+      {
+        match: [/\[[ \t]*/, /[a-zA-Z]+/, /[ \t]*\]/],
+        scope: { 2: "literal" },
+        "on:begin": (match, response) => {
+          if (!restVerbs.has(match[2].toLowerCase())) response.ignoreMatch();
+        },
+      },
+      {
+        scope: "meta",
+        begin: /\[/,
+        end: /\]/,
+        contains: [
+          { scope: "title", match: hljs.regex.concat(attributeName, /(?=[ \t]*[(,\]])/) },
+          ...attributeValues,
+        ],
+      },
+      { match: [/\bnamespace\b/, space, qualifiedName], scope: { 1: "keyword", 3: "title" } },
+      { match: [/\bcontract\b/, space, identifier], scope: { 1: "keyword", 3: "title.class" }, relevance: 5 },
+      { scope: "keyword", match: /\b(?:async|sync)\b|>/ },
+      { match: [qualifiedName, space, hljs.regex.concat(identifier, operationEnd)], scope: { 1: "type", 3: "title.function" } },
+      { scope: "title.function", match: hljs.regex.concat(identifier, operationEnd) },
+      { begin: /\(/, end: /\)/, contains: [...comments, { scope: "type", match: qualifiedName }] },
+    ],
+  };
+}
+
+if (typeof module === "object" && module.exports) {
+  module.exports = codeContract;
+} else if (globalThis.hljs) {
+  globalThis.hljs.registerLanguage("codecontract", codeContract);
+}
