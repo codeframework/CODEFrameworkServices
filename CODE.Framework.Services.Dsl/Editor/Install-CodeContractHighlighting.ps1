@@ -6,15 +6,50 @@ param(
 $profileDirectory = [Environment]::GetFolderPath('UserProfile')
 $grammarFile = 'codecontract.tmLanguage.json'
 $grammarSource = Join-Path (Join-Path $PSScriptRoot 'Syntaxes') $grammarFile
+$snippetFile = 'codecontract.snippets.json'
 
 if ($Editor -in 'Both', 'VisualStudio') {
-    $visualStudioSyntaxes = Join-Path $profileDirectory '.vs/Extensions/CodeContract/Syntaxes'
+    $visualStudioBundle = Join-Path $profileDirectory '.vs/Extensions/CodeContract'
+    $visualStudioSyntaxes = Join-Path $visualStudioBundle 'Syntaxes'
     [void][IO.Directory]::CreateDirectory($visualStudioSyntaxes)
     Copy-Item -LiteralPath $grammarSource -Destination (Join-Path $visualStudioSyntaxes $grammarFile) -Force -ErrorAction Stop
     $themeFile = [IO.Path]::ChangeExtension($grammarFile, '.tmtheme')
     $themeSource = Join-Path (Split-Path $grammarSource) $themeFile
     Copy-Item -LiteralPath $themeSource -Destination (Join-Path $visualStudioSyntaxes $themeFile) -Force -ErrorAction Stop
-    Write-Output "Installed Visual Studio highlighting in $visualStudioSyntaxes"
+
+    $visualStudioSnippets = Join-Path $visualStudioBundle 'Snippets'
+    [void][IO.Directory]::CreateDirectory($visualStudioSnippets)
+    $snippetCatalog = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot $snippetFile) -ErrorAction Stop | ConvertFrom-Json
+    $sha256 = [Security.Cryptography.SHA256]::Create()
+    try {
+        foreach ($entry in $snippetCatalog.PSObject.Properties) {
+            $snippet = $entry.Value
+            $prefix = [Security.SecurityElement]::Escape($snippet.prefix)
+            $name = [Security.SecurityElement]::Escape($entry.Name)
+            $content = [Security.SecurityElement]::Escape(($snippet.body -join "`n"))
+            $idBytes = $sha256.ComputeHash([Text.Encoding]::UTF8.GetBytes("source.codecontract:$prefix"))
+            $uuid = [Guid]::new([byte[]]$idBytes[0..15])
+            $plist = @"
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>name</key><string>$name</string>
+  <key>scope</key><string>source.codecontract</string>
+  <key>tabTrigger</key><string>$prefix</string>
+  <key>content</key><string>$content</string>
+  <key>uuid</key><string>$uuid</string>
+</dict>
+</plist>
+"@
+            [IO.File]::WriteAllText((Join-Path $visualStudioSnippets ($snippet.prefix + '.tmSnippet')), $plist)
+        }
+    }
+    finally {
+        $sha256.Dispose()
+    }
+
+    Write-Output "Installed Visual Studio highlighting and completion snippets in $visualStudioBundle"
 }
 
 if ($Editor -in 'Both', 'VSCode') {
@@ -67,7 +102,7 @@ if ($Editor -in 'Both', 'VSCode') {
                 }
             }
 
-            $extensionFiles = @('package.json', 'language-configuration.json', "Syntaxes/$grammarFile")
+            $extensionFiles = @('package.json', 'language-configuration.json', "Syntaxes/$grammarFile", $snippetFile)
             foreach ($file in $extensionFiles) {
                 [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $PSScriptRoot $file), "extension/$file")
             }

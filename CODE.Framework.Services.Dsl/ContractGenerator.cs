@@ -13,6 +13,10 @@ public sealed class ContractGenerator : IIncrementalGenerator
 {
     private static readonly DiagnosticDescriptor InvalidContract = new("CODESVC001", "Invalid service contract", "{0}", "CODE Framework Services", DiagnosticSeverity.Error, isEnabledByDefault: true);
 
+    private static readonly DiagnosticDescriptor CircularDefault = new("CODESVC002", "Recursive data initializer",
+        "The implicit initializer of '{0}.{1}' would recursively construct data instances. Set a property in the cycle explicitly to null.",
+        "CODE Framework Services", DiagnosticSeverity.Error, isEnabledByDefault: true);
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var contracts = context.AdditionalTextsProvider
@@ -26,9 +30,16 @@ public sealed class ContractGenerator : IIncrementalGenerator
             return (RootNamespace: rootNamespace, Directory: projectDirectory);
         });
 
-        context.RegisterSourceOutput(contracts.Combine(project), static (output, input) =>
+        var defaults = contracts.Where(static file => file.Definition != null)
+            .Select(static (file, _) => file.Definition!)
+            .Collect()
+            .Combine(project.Select(static (options, _) => options.RootNamespace))
+            .Select(static (input, cancellationToken) => DataClassDefaults.Find(input.Left, input.Right, cancellationToken))
+            .WithTrackingName("DataClassDefaults");
+
+        context.RegisterSourceOutput(contracts.Combine(project).Combine(defaults), static (output, input) =>
         {
-            var (file, project) = input;
+            var ((file, project), defaults) = input;
             if (file.Error != null)
             {
                 output.ReportDiagnostic(file.Error);
@@ -36,25 +47,40 @@ public sealed class ContractGenerator : IIncrementalGenerator
             }
 
             output.CancellationToken.ThrowIfCancellationRequested();
-            var source = ContractEmitter.Emit(file.Definition!, project.RootNamespace);
+            if (defaults.HasCircularDefaults)
+            {
+                var namespaceName = DataClassDefaults.NormalizeNamespace(file.Definition!.DeclaredNamespace ?? project.RootNamespace);
+                foreach (var data in file.Definition.DataTypes)
+                {
+                    var type = DataClassDefaults.Qualify(namespaceName, data.Name);
+                    foreach (var member in data.Members)
+                    {
+                        if (!defaults.IsCircular(type, member.Name)) continue;
+                        var location = Location.Create(file.Path, member.NameSpan, file.Source!.Lines.GetLinePositionSpan(member.NameSpan));
+                        output.ReportDiagnostic(Diagnostic.Create(CircularDefault, location, data.Name, member.Name));
+                    }
+                }
+            }
+
+            var source = ContractEmitter.Emit(file.Definition!, project.RootNamespace, defaults);
             output.AddSource(GetHintName(file.Path, project.Directory), SourceText.From(source, Encoding.UTF8));
         });
     }
 
-    private static (string Path, ContractFile? Definition, Diagnostic? Error) ParseFile(AdditionalText file, CancellationToken cancellationToken)
+    private static (string Path, SourceText? Source, ContractFile? Definition, Diagnostic? Error) ParseFile(AdditionalText file, CancellationToken cancellationToken)
     {
         var source = file.GetText(cancellationToken);
         if (source == null)
-            return (file.Path, null, Diagnostic.Create(InvalidContract, Location.None, $"Could not read '{file.Path}'."));
+            return (file.Path, null, null, Diagnostic.Create(InvalidContract, Location.None, $"Could not read '{file.Path}'."));
 
         try
         {
-            return (file.Path, Parse(source, cancellationToken), null);
+            return (file.Path, source, Parse(source, cancellationToken), null);
         }
         catch (ContractSyntaxException exception)
         {
             var location = Location.Create(file.Path, exception.Span, source.Lines.GetLinePositionSpan(exception.Span));
-            return (file.Path, null, Diagnostic.Create(InvalidContract, location, exception.Message));
+            return (file.Path, null, null, Diagnostic.Create(InvalidContract, location, exception.Message));
         }
     }
 

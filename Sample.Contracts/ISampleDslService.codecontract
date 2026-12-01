@@ -1,17 +1,63 @@
+using Sample.Contracts;
+
 summary: Sample operations written in the contract DSL.
 description: Use the sample service to check availability and retrieve customer information.
 contract ISampleDslService
+{
+	--- Standard PING feature all our services have -------------------------------------
+	description: Checks service availability and returns the --running-- build `version`.
+	[Get] >Ping(); -- synchronous!
 
---- Standard PING feature all our services have -------------------------------------
-description: Checks service availability and returns the --running-- build `version`.
-[Get] >Ping(); -- synchronous!
+	--- CUSTOMER OPERATIONS -------------------------------------------------------------
+	description:
+	  Lists customers in the sample application.
+	  Each result identifies a customer by `Id`.
+	summary: Retrieves a list of customers.
+	GetCustomers;
+	GetCustomer;
+	GetCustomersResponse PutCustomer(GetCustomersRequest);
+	DeleteCustomer;
+}
 
---- CUSTOMER OPERATIONS -------------------------------------------------------------
-description:
-  Lists customers in the sample application.
-  Each result identifies a customer by `Id`.
-summary: Retrieves a list of customers.
-GetCustomers;
-GetCustomer;
-GetCustomersResponse PutCustomer(GetCustomersRequest);
-DeleteCustomer;
+--- DATA ----------------------------------------------------------------------------
+description: Selects a page from the sample customer list.
+data SampleCustomerSearchCriteria
+{
+	description: The number of matching customers to skip.
+	int Offset = 0;
+
+	description: The maximum number of customers to return.
+	required int PageSize = 50;
+
+	description: Matches part of a customer name. An empty string matches all names.
+	optional Search = '';
+
+	description: Limits the results to a customer. An empty GUID searches all customers.
+	optional id CustomerId = '';
+
+	description: Controls the order of matching customers.
+	SampleCustomerSortOrder SortOrder = NameAscending;
+}
+
+enum SampleCustomerSortOrder
+{
+    NameAscending,
+    NameDescending
+}
+
+description: Wraps the criteria for a customer search.
+data SampleCustomerSearchRequest
+{
+	description: The criteria for the current search.
+	SampleCustomerSearchCriteria Criteria;
+
+	description: An earlier search to compare against, when supplied.
+	optional SampleCustomerSearchCriteria PreviousCriteria = null;
+}
+
+description: Returns customers that match the search criteria.
+data SampleCustomerSearchResponse : BaseServiceResponse
+{
+	description: The customers on the requested page.
+	Customer[] Customers;
+}

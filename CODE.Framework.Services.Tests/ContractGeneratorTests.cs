@@ -343,6 +343,7 @@ public class ContractGeneratorTests
 
     [Theory]
     [InlineData("contract IInvalid\n{\n    Ping();", "Expected '}' to close the contract.")]
+    [InlineData("contract IInvalid { Ping();\ndata Request { }", "Expected '}' to close the contract.")]
     [InlineData("contract IInvalid\n    Ping();\n}", "Expected the end of the file.")]
     public void RejectsUnpairedContractBraces(string text, string message)
     {
@@ -366,10 +367,18 @@ public class ContractGeneratorTests
             {
                 description: The number of matches to skip.
                 int Offset = 0;
-                int PageSize = 50;
+                required int PageSize = 50;
+                optional Search = ''; -- Older callers can omit this member.
+                required Title = "Survey";
+                Category = "General";
+                Notes;
                 [DataMember(IsRequired = false, Name = "searchText")]
-                string Search = ""; -- Older callers can omit this member.
+                string LegacySearch = "";
                 string? Status = null;
+                Guid CustomerId = '';
+                global::System.Guid? PreviousCustomerId = '' /* An empty value */;
+                System.String? Region = '';
+                char Separator = '|';
                 global::System.Collections.Generic.List<string> Tags = new() { "--any--", "//literal" };
             }
 
@@ -397,12 +406,27 @@ public class ContractGeneratorTests
         var pageSize = request.GetProperty("PageSize");
         Assert.Equal(50, pageSize.GetValue(instance));
         Assert.True(pageSize.GetCustomAttribute<DataMemberAttribute>().IsRequired);
+        Assert.True(request.GetProperty("Offset").GetCustomAttribute<DataMemberAttribute>().IsRequired);
         var search = request.GetProperty("Search");
+        Assert.Equal(typeof(string), search.PropertyType);
         Assert.Equal(string.Empty, search.GetValue(instance));
-        var searchMetadata = search.GetCustomAttribute<DataMemberAttribute>();
-        Assert.False(searchMetadata.IsRequired);
-        Assert.Equal("searchText", searchMetadata.Name);
+        Assert.False(search.GetCustomAttribute<DataMemberAttribute>().IsRequired);
+        var title = request.GetProperty("Title");
+        Assert.Equal(typeof(string), title.PropertyType);
+        Assert.True(title.GetCustomAttribute<DataMemberAttribute>().IsRequired);
+        Assert.Equal("Survey", title.GetValue(instance));
+        Assert.Equal("General", request.GetProperty("Category").GetValue(instance));
+        Assert.Equal(typeof(string), request.GetProperty("Notes").PropertyType);
+        var legacyMetadata = request.GetProperty("LegacySearch").GetCustomAttribute<DataMemberAttribute>();
+        Assert.False(legacyMetadata.IsRequired);
+        Assert.Equal("searchText", legacyMetadata.Name);
         Assert.Null(request.GetProperty("Status").GetValue(instance));
+        Assert.Equal(Guid.Empty, request.GetProperty("CustomerId").GetValue(instance));
+        var previousCustomerId = request.GetProperty("PreviousCustomerId");
+        Assert.Equal(typeof(Guid?), previousCustomerId.PropertyType);
+        Assert.Equal(Guid.Empty, previousCustomerId.GetValue(instance));
+        Assert.Equal(string.Empty, request.GetProperty("Region").GetValue(instance));
+        Assert.Equal('|', request.GetProperty("Separator").GetValue(instance));
         Assert.Equal(new[] { "--any--", "//literal" }, (List<string>)request.GetProperty("Tags").GetValue(instance));
 
         var serializer = new DataContractSerializer(request);
@@ -411,6 +435,7 @@ public class ContractGeneratorTests
         messageStream.Position = 0;
         var message = XElement.Load(messageStream);
         var wireNamespace = message.Name.Namespace;
+        message.Element(wireNamespace + "Search").Remove();
         message.Element(wireNamespace + "searchText").Remove();
         using var olderMessage = message.CreateReader();
         Assert.Equal(50, pageSize.GetValue(serializer.ReadObject(olderMessage)));
@@ -425,22 +450,337 @@ public class ContractGeneratorTests
     }
 
     [Fact]
+    public void GeneratesPublicCSharpEnumsAndPreservesEnumMetadata()
+    {
+        var input = new ContractText("Survey.codecontract", """
+            contract ISurveyService
+            Submit;
+
+            enum SurveyStatus { Unspecified, Draft, Published, };
+
+            data SubmitRequest
+            SurveyStatus Status = Draft;
+            SurveyFilter Filter = SurveyFilter.Published;
+
+            /// <summary>Specifies the survey states to include.</summary>
+            [System.Flags]
+            enum SurveyFilter : ushort
+            {
+                None,
+                Draft = 1 << 2, -- Preserve the assigned wire value.
+                /// <summary>Includes published surveys.</summary>
+                [System.Obsolete("Use All instead.")]
+                Published = 0x10,
+                All = Draft | Published,
+            }
+
+            data SubmitResponse : BaseServiceResponse { }
+            """);
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
+        Assert.Empty(diagnostics);
+        using var stream = new MemoryStream();
+        using var documentationStream = new MemoryStream();
+        var result = generated.Emit(stream, xmlDocumentationStream: documentationStream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var assembly = Assembly.Load(stream.ToArray());
+        var status = assembly.GetType($"{SurveyNamespace}.SurveyStatus");
+        var filter = assembly.GetType($"{SurveyNamespace}.SurveyFilter");
+        Assert.True(status.IsPublic && status.IsEnum);
+        Assert.True(filter.IsPublic && filter.IsEnum);
+        Assert.Equal(new[] { "Unspecified", "Draft", "Published" }, Enum.GetNames(status));
+        Assert.Equal(new[] { 0, 1, 2 }, Enum.GetValues(status).Cast<object>().Select(Convert.ToInt32));
+        Assert.Null(status.GetCustomAttribute<DataContractAttribute>());
+        Assert.Equal(typeof(ushort), Enum.GetUnderlyingType(filter));
+        Assert.NotNull(filter.GetCustomAttribute<FlagsAttribute>());
+        Assert.Equal((ushort)20, filter.GetField("All").GetRawConstantValue());
+        Assert.Equal("Use All instead.", filter.GetField("Published").GetCustomAttribute<ObsoleteAttribute>().Message);
+
+        var service = assembly.GetType($"{SurveyNamespace}.ISurveyService");
+        var request = Assert.Single(service.GetMethod("Submit").GetParameters()).ParameterType;
+        var instance = Activator.CreateInstance(request);
+        Assert.Equal(Enum.Parse(status, "Draft"), request.GetProperty("Status").GetValue(instance));
+        Assert.Equal(Enum.Parse(filter, "Published"), request.GetProperty("Filter").GetValue(instance));
+        documentationStream.Position = 0;
+        var xml = XDocument.Load(documentationStream);
+        var documentedEnum = Assert.Single(xml.Descendants("member"), member => member.Attribute("name").Value == $"T:{SurveyNamespace}.SurveyFilter");
+        Assert.Equal("Specifies the survey states to include.", documentedEnum.Element("summary").Value);
+        var documentedMember = Assert.Single(xml.Descendants("member"), member => member.Attribute("name").Value == $"F:{SurveyNamespace}.SurveyFilter.Published");
+        Assert.Equal("Includes published surveys.", documentedMember.Element("summary").Value);
+    }
+
+    [Theory]
+    [InlineData("enum SurveyStatus", "Expected '{' to open the enum.")]
+    [InlineData("enum SurveyStatus { Draft,", "Expected '}' to close the enum.")]
+    [InlineData("public enum SurveyStatus { Draft }", "Expected 'contract', 'data', or 'enum'.")]
+    public void ReportsInvalidEnumDeclarationsInTheDslFile(string source, string message)
+    {
+        var input = new ContractText("InvalidEnum.codecontract", source);
+        var result = CreateDriver(input, SurveyNamespace).RunGenerators(CreateCompilation()).GetRunResult();
+
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("CODESVC001", diagnostic.Id);
+        Assert.Equal(input.Path, diagnostic.Location.GetLineSpan().Path);
+        Assert.Equal(message, diagnostic.GetMessage());
+    }
+
+    [Fact]
+    public void EmitsUsingDirectivesInTheirCSharpScopesAndResolvesImportedDataDefaults()
+    {
+        var input = new ContractText("Survey.codecontract", """
+            using System;
+            using CODE.Framework.Services.Contracts;
+            using static System.DateTime;
+            using External;
+            using SharedModels = External; -- The alias is scoped to this file.
+
+            namespace Survey.Messages
+            using Models;
+            using SortOrder = Models.SortOrder;
+
+            data SurveyResponse : BaseServiceResponse
+            DateTime CreatedUtc = MinValue;
+            Address Address;
+            Record Record;
+            SharedModels::Record AliasRecord;
+            SortOrder SortOrder = NewestFirst;
+            """);
+        var models = new ContractText("Models.codecontract", """
+            namespace Survey.Messages.Models
+            data Address { }
+            enum SortOrder { OldestFirst, NewestFirst }
+            """);
+        var external = new ContractText("Record.codecontract", "namespace External\ndata Record { }");
+        CreateDriver(input, SurveyNamespace, models, external).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
+        Assert.Empty(diagnostics);
+        Assert.DoesNotContain(generated.GetDiagnostics(), diagnostic => diagnostic.Id == "CS0105");
+        using var stream = new MemoryStream();
+        var result = generated.Emit(stream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var assembly = Assembly.Load(stream.ToArray());
+        var response = assembly.GetType("Survey.Messages.SurveyResponse");
+        var instance = Activator.CreateInstance(response);
+        Assert.Equal(DateTime.MinValue, response.GetProperty("CreatedUtc").GetValue(instance));
+        Assert.IsType(assembly.GetType("Survey.Messages.Models.Address"), response.GetProperty("Address").GetValue(instance));
+        Assert.IsType(assembly.GetType("External.Record"), response.GetProperty("Record").GetValue(instance));
+        Assert.IsType(assembly.GetType("External.Record"), response.GetProperty("AliasRecord").GetValue(instance));
+        Assert.Equal("NewestFirst", response.GetProperty("SortOrder").GetValue(instance).ToString());
+        var recordSource = Assert.Single(generated.SyntaxTrees, tree => tree.GetText().ToString().Contains("class Record"));
+        Assert.DoesNotContain("using External;", recordSource.GetText().ToString());
+    }
+
+    [Theory]
+    [InlineData("using System\nnamespace Example\ndata Request { }", "Expected ';' to end the using directive.")]
+    [InlineData("using System", "Expected ';' to end the using directive.")]
+    public void ReportsMissingUsingSemicolonsInTheDslFile(string declaration, string message)
+    {
+        var input = new ContractText("InvalidUsing.codecontract", declaration);
+        var result = CreateDriver(input, SurveyNamespace).RunGenerators(CreateCompilation()).GetRunResult();
+
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("CODESVC001", diagnostic.Id);
+        Assert.Equal(input.Path, diagnostic.Location.GetLineSpan().Path);
+        Assert.Equal(message, diagnostic.GetMessage());
+    }
+
+    [Fact]
+    public void QualifiesSingleEnumMembersFromAnotherDslFile()
+    {
+        var input = new ContractText("Survey.codecontract", """
+            data SurveyRequest : SurveyDefaults
+            global::Survey.Models.Status Status = Draft;
+            global::Survey.Models.Status? PreviousStatus = ( /* keep the default */ @event );
+            global::Survey.Models.Status Fallback = DefaultStatus;
+            global::Survey.Models.Status Qualified = global::Survey.Models.Status.Published;
+            int Limit = DefaultLimit;
+            """);
+        var states = new ContractText("Status.codecontract", """
+            namespace Survey.Models
+            enum Status { Draft, Published, @event }
+            """);
+        var compilation = CreateCompilation($$"""
+            namespace {{SurveyNamespace}};
+            public class SurveyDefaults
+            {
+                protected const global::Survey.Models.Status DefaultStatus = global::Survey.Models.Status.Published;
+                protected const int DefaultLimit = 10;
+            }
+            """);
+        CreateDriver(input, SurveyNamespace, states).RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics);
+
+        Assert.Empty(diagnostics);
+        using var stream = new MemoryStream();
+        var result = generated.Emit(stream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+        var assembly = Assembly.Load(stream.ToArray());
+        var request = assembly.GetType($"{SurveyNamespace}.SurveyRequest");
+        var statusType = assembly.GetType("Survey.Models.Status");
+        var instance = Activator.CreateInstance(request);
+
+        Assert.Equal(Enum.Parse(statusType, "Draft"), request.GetProperty("Status").GetValue(instance));
+        Assert.Equal(Enum.Parse(statusType, "event"), request.GetProperty("PreviousStatus").GetValue(instance));
+        Assert.Equal(Enum.Parse(statusType, "Published"), request.GetProperty("Fallback").GetValue(instance));
+        Assert.Equal(Enum.Parse(statusType, "Published"), request.GetProperty("Qualified").GetValue(instance));
+        Assert.Equal(10, request.GetProperty("Limit").GetValue(instance));
+    }
+
+    [Fact]
+    public void RechecksEnumDefaultsWhenAMemberIsAddedToAnotherDslFile()
+    {
+        var input = new ContractText("Survey.codecontract", "data SurveyRequest { SurveyStatus Status = Pending; }");
+        var states = new ContractText("Status.codecontract", "enum SurveyStatus { Active }");
+        var compilation = CreateCompilation();
+        var driver = CreateDriver(input, SurveyNamespace, states).RunGenerators(compilation);
+        var initial = Assert.Single(driver.GetRunResult().GeneratedTrees, tree => tree.GetText().ToString().Contains("class SurveyRequest"));
+        Assert.Contains("= Pending;", initial.GetText().ToString());
+
+        var updated = driver.ReplaceAdditionalText(states, new ContractText(states.Path, "enum SurveyStatus { Active, Pending }")).RunGenerators(compilation).GetRunResult();
+        var generated = Assert.Single(updated.GeneratedTrees, tree => tree.GetText().ToString().Contains("class SurveyRequest"));
+        Assert.Contains("= SurveyStatus.Pending;", generated.GetText().ToString());
+    }
+
+    [Fact]
+    public void ResolvesGuidAliasesInPropertyTypes()
+    {
+        var input = new ContractText("Identifiers.codecontract", """
+            data Request
+            Guid PrimaryId = '';
+            guid SecondaryId;
+            optional uid? PreviousId = '';
+            id[] RelatedIds = [];
+            global::System.Collections.Generic.List<id> AssignedIds = [];
+            id = '';
+            @id CustomId;
+            Other.id QualifiedId;
+            """);
+        var compilation = CreateCompilation($$"""
+            namespace {{SurveyNamespace}};
+            public class id { }
+            public class Other { public class id { } }
+            """);
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics);
+
+        Assert.Empty(diagnostics);
+        using var stream = new MemoryStream();
+        var result = generated.Emit(stream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var assembly = Assembly.Load(stream.ToArray());
+        var request = assembly.GetType($"{SurveyNamespace}.Request");
+        var instance = Activator.CreateInstance(request);
+        Assert.Equal(Guid.Empty, request.GetProperty("PrimaryId").GetValue(instance));
+        Assert.Equal(typeof(Guid), request.GetProperty("SecondaryId").PropertyType);
+        Assert.Equal(typeof(Guid?), request.GetProperty("PreviousId").PropertyType);
+        Assert.Equal(Guid.Empty, request.GetProperty("PreviousId").GetValue(instance));
+        Assert.Equal(typeof(List<Guid>), request.GetProperty("RelatedIds").PropertyType);
+        Assert.Equal(typeof(List<Guid>), request.GetProperty("AssignedIds").PropertyType);
+        Assert.Equal(typeof(string), request.GetProperty("id").PropertyType);
+        Assert.Equal(assembly.GetType($"{SurveyNamespace}.id"), request.GetProperty("CustomId").PropertyType);
+        Assert.Equal(assembly.GetType($"{SurveyNamespace}.Other+id"), request.GetProperty("QualifiedId").PropertyType);
+    }
+
+    [Fact]
+    public void EndsABraceFreeContractAtTheNextDataDeclaration()
+    {
+        var input = new ContractText("Search.codecontract", """
+            contract ISearchService
+            [Get] data Find(FindRequest);
+            [Post] Update;
+
+            description: Filters matching items.
+            [Get]
+            data -- Request for the find operation.
+            FindRequest
+            optional string Search = "";
+
+            data UpdateRequest
+            data UpdateResponse : BaseServiceResponse
+            """);
+        var compilation = CreateCompilation($$"""
+            namespace {{SurveyNamespace}};
+            public class GetAttribute : System.Attribute { }
+            public class data { }
+            """);
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics);
+
+        Assert.Empty(diagnostics);
+        using var stream = new MemoryStream();
+        var result = generated.Emit(stream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var assembly = Assembly.Load(stream.ToArray());
+        var contract = assembly.GetType($"{SurveyNamespace}.ISearchService");
+        Assert.Equal(2, contract.GetMethods().Length);
+        var find = contract.GetMethod("Find");
+        Assert.Equal("data", Assert.Single(find.ReturnType.GenericTypeArguments).Name);
+        Assert.Equal(RestMethods.Get, find.GetCustomAttribute<RestAttribute>().Method);
+        Assert.Equal(RestMethods.Post, contract.GetMethod("Update").GetCustomAttribute<RestAttribute>().Method);
+        var request = Assert.Single(find.GetParameters()).ParameterType;
+        Assert.Equal("Filters matching items.", request.GetCustomAttribute<DescriptionAttribute>().Description);
+        Assert.NotNull(request.GetCustomAttribute(assembly.GetType($"{SurveyNamespace}.GetAttribute")));
+        Assert.False(request.GetProperty("Search").GetCustomAttribute<DataMemberAttribute>().IsRequired);
+        Assert.Equal(typeof(BaseServiceResponse), assembly.GetType($"{SurveyNamespace}.UpdateResponse").BaseType);
+    }
+
+    [Fact]
+    public void EndsBraceFreeDataAtTheNextContractAndPreservesContextualTypeNames()
+    {
+        var input = new ContractText("Search.codecontract", """
+            data FindRequest
+            data Details;
+            contract Filter = new();
+
+            description: Provides the search operation.
+            [System.Obsolete]
+            contract ISearchService
+            Find;
+
+            data FindResponse
+            """);
+        var compilation = CreateCompilation($$"""
+            namespace {{SurveyNamespace}};
+            public class data { }
+            public class contract { }
+            """);
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics);
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(generated.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        var request = generated.GetTypeByMetadataName($"{SurveyNamespace}.FindRequest");
+        Assert.Equal("data", Assert.IsAssignableFrom<IPropertySymbol>(Assert.Single(request.GetMembers("Details"))).Type.Name);
+        Assert.Equal("contract", Assert.IsAssignableFrom<IPropertySymbol>(Assert.Single(request.GetMembers("Filter"))).Type.Name);
+        var service = generated.GetTypeByMetadataName($"{SurveyNamespace}.ISearchService");
+        Assert.Single(service.GetMembers("Find"));
+        Assert.Contains(service.GetAttributes(), attribute => attribute.AttributeClass.Name == "ObsoleteAttribute");
+        Assert.Contains(service.GetAttributes(), attribute => attribute.AttributeClass.Name == "DescriptionAttribute" && (string)attribute.ConstructorArguments[0].Value == "Provides the search operation.");
+    }
+
+    [Fact]
     public void GeneratesStandaloneDataInTheProjectNamespace()
     {
-        var input = new ContractText("Requests.codecontract", "data PingRequest { int Sequence; }\ndata OtherRequest { }");
+        var input = new ContractText("Requests.codecontract", "data PingRequest { int Sequence; @optional Custom; }\ndata optional { }");
         CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
 
         Assert.Empty(diagnostics);
         Assert.Empty(generated.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
         var request = generated.GetTypeByMetadataName($"{SurveyNamespace}.PingRequest");
         Assert.Equal(SpecialType.System_Int32, Assert.IsAssignableFrom<IPropertySymbol>(Assert.Single(request.GetMembers("Sequence"))).Type.SpecialType);
-        Assert.NotNull(generated.GetTypeByMetadataName($"{SurveyNamespace}.OtherRequest"));
+        var customType = generated.GetTypeByMetadataName($"{SurveyNamespace}.optional");
+        Assert.NotNull(customType);
+        var custom = Assert.IsAssignableFrom<IPropertySymbol>(Assert.Single(request.GetMembers("Custom")));
+        Assert.Equal(customType, custom.Type, SymbolEqualityComparer.Default);
     }
 
     [Theory]
     [InlineData("data Request { int Value = ; }", ";")]
     [InlineData("data Request { int Value = 1 }", "}")]
     [InlineData("data Request { string Value }", "}")]
+    [InlineData("data Request { [DataMember] optional string Value; }", "optional")]
+    [InlineData("data Request { int Value = ''; }", "''")]
+    [InlineData("data Request { string Value = '' + \"\"; }", "''")]
+    [InlineData("data Request { int Value;\ndata Next", "data")]
+    [InlineData("data Request\n}", "}")]
     public void ReportsInvalidDataMembersAtTheDslLocation(string source, string invalidToken)
     {
         var input = new ContractText("InvalidData.codecontract", source);
@@ -450,6 +790,161 @@ public class ContractGeneratorTests
         Assert.Equal("CODESVC001", diagnostic.Id);
         Assert.Equal(input.Path, diagnostic.Location.GetLineSpan().Path);
         Assert.Equal(invalidToken, input.GetText().ToString(diagnostic.Location.SourceSpan));
+    }
+
+    [Fact]
+    public void ConstructsNestedDataClassesAndPreservesExplicitNulls()
+    {
+        var customer = new ContractText("Customer.codecontract", """
+            data CustomerInformation
+            AddressInformation Address;
+            AddressInformation? BackupAddress;
+            AddressInformation BillingAddress = null;
+            AddressInformation CustomAddress = new() { Street = "Provided" };
+            global::Postal.DeliveryInstructions Instructions;
+            AddressInformation[] PreviousAddresses;
+            """);
+        var address = new ContractText("Address.codecontract", """
+            data AddressInformation
+            Street = '';
+            CustomerInformation Owner = null;
+            """);
+        var shipping = new ContractText("Delivery.codecontract", "namespace Postal\ndata DeliveryInstructions { }");
+        CreateDriver(customer, SurveyNamespace, address, shipping).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
+        Assert.Empty(diagnostics);
+        using var stream = new MemoryStream();
+        var result = generated.Emit(stream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var assembly = Assembly.Load(stream.ToArray());
+        var customerType = assembly.GetType($"{SurveyNamespace}.CustomerInformation");
+        var instance = Activator.CreateInstance(customerType);
+        var defaultAddress = customerType.GetProperty("Address").GetValue(instance);
+        Assert.NotNull(defaultAddress);
+        Assert.Equal(string.Empty, defaultAddress.GetType().GetProperty("Street").GetValue(defaultAddress));
+        Assert.Null(defaultAddress.GetType().GetProperty("Owner").GetValue(defaultAddress));
+        Assert.NotSame(defaultAddress, customerType.GetProperty("BackupAddress").GetValue(instance));
+        Assert.NotSame(defaultAddress, customerType.GetProperty("Address").GetValue(Activator.CreateInstance(customerType)));
+        Assert.Null(customerType.GetProperty("BillingAddress").GetValue(instance));
+        Assert.Empty(Assert.IsAssignableFrom<System.Collections.IEnumerable>(customerType.GetProperty("PreviousAddresses").GetValue(instance)));
+        var customAddress = customerType.GetProperty("CustomAddress").GetValue(instance);
+        Assert.Equal("Provided", customAddress.GetType().GetProperty("Street").GetValue(customAddress));
+        Assert.IsType(assembly.GetType("Postal.DeliveryInstructions"), customerType.GetProperty("Instructions").GetValue(instance));
+    }
+
+    [Theory]
+    [InlineData("string[] Name = null;", "System.Collections.Generic.List<string>")]
+    [InlineData("string[]? Name = null;", "System.Collections.Generic.List<string>?")]
+    [InlineData("Name = null;", "string")]
+    [InlineData("string Name = (null);", "string")]
+    [InlineData("string? Name = null;", "string?")]
+    [InlineData("int? Name = null;", "int?")]
+    [InlineData("global::System.Nullable<int> Name = null;", "int?")]
+    [InlineData("id? Name = null;", "System.Guid?")]
+    [InlineData("Name = \"null\";", "string")]
+    public void PreservesDeclaredNullabilityWithExplicitInitializers(string declaration, string expectedType)
+    {
+        var input = new ContractText("Search.codecontract", $"data Request {{ {declaration} }}");
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(generated.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        var request = generated.GetTypeByMetadataName($"{SurveyNamespace}.Request");
+        var property = Assert.IsAssignableFrom<IPropertySymbol>(Assert.Single(request.GetMembers("Name")));
+        Assert.Equal(expectedType, property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat
+            .WithGlobalNamespaceStyle(SymbolDisplayGlobalNamespaceStyle.Omitted)
+            .WithMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.UseSpecialTypes | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier)));
+        var member = Assert.Single(property.GetAttributes(), attribute => attribute.AttributeClass.Name == "DataMemberAttribute");
+        Assert.True(Assert.IsType<bool>(Assert.Single(member.NamedArguments, argument => argument.Key == "IsRequired").Value.Value));
+    }
+
+    [Fact]
+    public void GeneratesListPropertiesWithFreshDefaultsAndPreservesExplicitInitializers()
+    {
+        var input = new ContractText("Customers.codecontract", """
+            data CustomerResponse : BaseServiceResponse
+            CustomerInformation[] Customers;
+            optional CustomerInformation[] ArchivedCustomers = null;
+            CustomerInformation[] SelectedCustomers = [new() { Name = "Ada" }];
+            uid[] CustomerIds;
+            int[][] Groups;
+            int[,] Grid;
+
+            data CustomerInformation
+            Name = '';
+            CustomerInformation[] Contacts;
+            """);
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
+        Assert.Empty(diagnostics);
+        using var stream = new MemoryStream();
+        var result = generated.Emit(stream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var assembly = Assembly.Load(stream.ToArray());
+        var response = assembly.GetType($"{SurveyNamespace}.CustomerResponse");
+        var customer = assembly.GetType($"{SurveyNamespace}.CustomerInformation");
+        Assert.Equal(typeof(BaseServiceResponse), response.BaseType);
+        var instance = Activator.CreateInstance(response);
+        var customers = response.GetProperty("Customers");
+        var customerList = typeof(List<>).MakeGenericType(customer);
+        Assert.Equal(customerList, customers.PropertyType);
+        Assert.True(customers.GetCustomAttribute<DataMemberAttribute>().IsRequired);
+        var first = Assert.IsAssignableFrom<System.Collections.IList>(customers.GetValue(instance));
+        var second = Assert.IsAssignableFrom<System.Collections.IList>(customers.GetValue(Activator.CreateInstance(response)));
+        Assert.Empty(first);
+        Assert.Empty(second);
+        Assert.NotSame(first, second);
+        Assert.Null(response.GetProperty("ArchivedCustomers").GetValue(instance));
+        Assert.False(response.GetProperty("ArchivedCustomers").GetCustomAttribute<DataMemberAttribute>().IsRequired);
+
+        var selected = Assert.Single(Assert.IsAssignableFrom<System.Collections.IList>(response.GetProperty("SelectedCustomers").GetValue(instance)).Cast<object>());
+        Assert.Equal("Ada", customer.GetProperty("Name").GetValue(selected));
+        Assert.Empty(Assert.IsAssignableFrom<System.Collections.IList>(customer.GetProperty("Contacts").GetValue(selected)));
+        Assert.Empty(Assert.IsType<List<Guid>>(response.GetProperty("CustomerIds").GetValue(instance)));
+        Assert.Empty(Assert.IsType<List<List<int>>>(response.GetProperty("Groups").GetValue(instance)));
+        Assert.Equal(typeof(int[,]), response.GetProperty("Grid").PropertyType);
+    }
+
+    [Fact]
+    public void LeavesNullInitializersForNonNullableValueTypesToTheCSharpCompiler()
+    {
+        var input = new ContractText("Search.codecontract", "data Request { int Count = null; }");
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
+
+        Assert.Empty(diagnostics);
+        var error = Assert.Single(generated.GetDiagnostics(), item => item.Severity == DiagnosticSeverity.Error);
+        Assert.Equal("CS0037", error.Id);
+    }
+
+    [Theory]
+    [InlineData("data Address { Customer Owner; }", 2)]
+    [InlineData("data Address { Customer Owner = new(); }", 1)]
+    [InlineData("data Address : Customer { }", 1)]
+    public void ReportsRecursiveConstructionAtImplicitProperties(string addressDeclaration, int expectedDiagnostics)
+    {
+        var customer = new ContractText("Customer.codecontract", "data Customer { Address Address; }");
+        var address = new ContractText("Address.codecontract", addressDeclaration);
+        var result = CreateDriver(customer, SurveyNamespace, address).RunGenerators(CreateCompilation()).GetRunResult();
+
+        Assert.Equal(expectedDiagnostics, result.Diagnostics.Length);
+        var diagnostic = Assert.Single(result.Diagnostics, item => item.Location.GetLineSpan().Path == customer.Path);
+        Assert.Equal("CODESVC002", diagnostic.Id);
+        Assert.Equal("Address", customer.GetText().ToString(diagnostic.Location.SourceSpan));
+        Assert.Contains("explicitly to null", diagnostic.GetMessage());
+    }
+
+    [Fact]
+    public void ReusesDataDefaultDecisionsWhenOnlyDocumentationChanges()
+    {
+        var customer = new ContractText("Customer.codecontract", "data Customer { Address Address; }");
+        var address = new ContractText("Address.codecontract", "data Address { }");
+        var driver = CreateDriver(customer, SurveyNamespace, address).RunGenerators(CreateCompilation());
+        var updatedAddress = new ContractText(address.Path, "description: A mailing address.\ndata Address { }");
+
+        var result = driver.ReplaceAdditionalText(address, updatedAddress).RunGenerators(CreateCompilation()).GetRunResult();
+        var defaults = Assert.Single(Assert.Single(result.Results).TrackedSteps["DataClassDefaults"]);
+
+        Assert.Equal(IncrementalStepRunReason.Unchanged, Assert.Single(defaults.Outputs).Reason);
     }
 
     [Fact]
@@ -464,10 +959,10 @@ public class ContractGeneratorTests
         Assert.Equal(IncrementalStepRunReason.Cached, Assert.Single(parseStep.Outputs).Reason);
     }
 
-    private static GeneratorDriver CreateDriver(ContractText input, string rootNamespace) =>
+    private static GeneratorDriver CreateDriver(ContractText input, string rootNamespace, params ContractText[] otherInputs) =>
         CSharpGeneratorDriver.Create(
             generators: [new ContractGenerator().AsSourceGenerator()],
-            additionalTexts: [input],
+            additionalTexts: [input, .. otherInputs],
             optionsProvider: new ProjectOptionsProvider(rootNamespace),
             driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
 

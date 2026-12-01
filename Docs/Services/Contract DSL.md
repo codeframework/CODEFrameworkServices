@@ -1,6 +1,6 @@
 # Contract DSL reference
 
-A `.codecontract` file can declare one service interface and any number of data classes. The Roslyn generator emits them into the contracts assembly at compile time. Service implementations and handwritten message classes can still live in ordinary C# projects. The generated interface works with the same hosts and typed clients as a handwritten interface.
+A `.codecontract` file can declare one service interface and any number of data classes and enums. The Roslyn generator emits them into the contracts assembly at compile time. Service implementations and handwritten message classes can still live in ordinary C# projects. The generated interface works with the same hosts and typed clients as a handwritten interface.
 
 ## Enable the generator
 
@@ -20,7 +20,11 @@ Use `**/*.codecontract` if declarations live in subfolders. The generator projec
 
 ## File structure and operation signatures
 
-Place the optional `namespace MyCompany.Contracts` first, without a semicolon. If omitted, the generator uses the project's `RootNamespace` when available, otherwise the global namespace. Write `contract` followed by an interface name. The operation list can be enclosed in a pair of braces. Every operation ends in a semicolon. Outside documentation values and quoted strings, `--`, `\\`, and `//` start a comment that runs to the end of the line.
+Place the optional `namespace MyCompany.Contracts` before the first declaration, without a semicolon. If omitted, the generator uses the project's `RootNamespace` when available, otherwise the global namespace. Write `contract` followed by an interface name. The operation list can be enclosed in a pair of braces. Every operation ends in a semicolon. Outside documentation values and quoted strings, `--`, `\\`, and `//` start a comment that runs to the end of the line. C# block comments use `/* ... */`.
+
+Without braces, the operation list ends at the next `data` or `enum` declaration or at the end of the file.
+
+DSL keywords and documentation keys are case-sensitive. REST shortcuts and inferred verb prefixes are case-insensitive.
 
 ```codecontract
 namespace MyCompany.Contracts
@@ -48,9 +52,29 @@ An omitted response or request type defaults to the operation name plus `Respons
 
 Message type names may be simple identifiers or dot-qualified names that resolve in C#. The grammar accepts message names and one request type per operation. Use named message classes for collections, nullable fields, and other complex payloads. Handwritten C# contracts are available when you need a signature outside the DSL grammar.
 
+## Import namespaces and types
+
+Use C# `using` directives to import a namespace, define an alias, or import static members. Keep their terminating semicolons. Place them before the first declaration. Directives before `namespace` go at file scope. Directives after it go inside that namespace in the generated C#. Each directive applies to its own `.codecontract` file. Project-wide imports can still be declared with `global using` in C#.
+
+```codecontract
+using System;
+using Date = System.DateTime;
+using static System.DateTime;
+
+namespace Example.Contracts
+
+data AuditInformation
+{
+    Date CreatedUtc = MinValue;
+    DateTime? UpdatedUtc = null;
+}
+```
+
+Imports and aliases can also refer to DSL types elsewhere in the project. Put the relevant import in the `.codecontract` file when you want the generator to infer an object default or qualify a bare enum member for a type in another namespace.
+
 ## REST verbs and C# attributes
 
-Use `[Get]`, `[Put]`, or another REST shortcut on an operation to select its verb explicitly. You can also use a full C# attribute to set the verb, route name, or authorization metadata.
+Use `[Get]`, `[Put]`, or another REST shortcut on an operation to select its verb explicitly. A shortcut goes in its own brackets and is case-insensitive. You can also use a full C# attribute to set the verb, route name, or authorization metadata.
 
 ```codecontract
 [Rest(Method = RestMethods.Get, Name = "item")]
@@ -68,7 +92,7 @@ Put ordinary C# attribute lists after the documentation keys and before the decl
 
 ## Documentation metadata
 
-Place documentation directly above the interface or operation it describes, before any attributes. Use `summary` for a short label, `description` for usage detail, and `externalDocumentation` for a related URL. The nested `url` is required and the nested `description` is optional.
+Start each documentation key on its own line above the declaration it describes, before any attributes. Use `summary` for a short label, `description` for usage detail, and `externalDocumentation` for a related URL. Write `externalDocumentation:` on its own line and indent its entries. The nested `url` is required and the nested `description` is optional.
 
 ```codecontract
 summary: Retrieves a catalog item.
@@ -82,40 +106,113 @@ externalDocumentation:
 GetItem();
 ```
 
-Values can appear on the key line or in an indented block. Comment markers in either form are part of the documentation text. Use `|` when indented text starts with a documentation key and a colon. Align keys at the same level, indent continuation lines consistently, and avoid duplicate keys. The generator keeps Markdown text in escaped XML documentation and emits plain-text documentation attributes for runtime discovery. Explicit `Summary`, `Description`, or `ExternalDocumentation` attributes take precedence over generated attributes of the same kind. Enable `GenerateDocumentationFile` if you want the compiler to write the XML documentation file.
+Values can appear on the key line or in an indented block. The pipe is optional for ordinary continuation lines. Use `|` when indented text starts with a documentation key and a colon. Comment markers in either form are part of the documentation text. Outside documentation and quoted strings, lines starting with `---` are ordinary comments that can serve as visual separators without pairing. Declarations can be flush left or indented. Align documentation keys at the same level, indent their continuation lines, and avoid duplicate keys.
+
+The generator keeps Markdown text in escaped XML documentation and emits plain-text documentation attributes for runtime discovery. Explicit `Summary`, `Description`, or `ExternalDocumentation` attributes take precedence over generated attributes of the same kind. Enable `GenerateDocumentationFile` if you want the compiler to write the XML documentation file.
 
 ## Declare data classes
 
-Use `data Name { ... }` for a public class with read/write properties. A file can contain only data declarations, or it can place them before or after a service contract with braces. A brace-free service contract runs to the end of the file, so place any data declarations before it. All declarations share the file namespace, which defaults to the project's root namespace.
+Use `data Name` for a public class with read/write properties. Braces are optional. Without braces, the property list ends at the next `data`, `enum`, or `contract` declaration or at the end of the file. Documentation and attributes before a declaration apply to that declaration. All declarations share the file namespace, which defaults to the project's root namespace.
 
 ```codecontract
 description: Selects and pages matching survey templates.
 data GetSurveyTemplatesRequest
-{
-    description: The number of matching records to skip.
-    int Offset = 0;
 
-    description: The maximum number of matching records to return.
-    int PageSize = 50;
+description: The number of matching records to skip.
+int Offset = 0;
 
-    description: Matches part of the template name. An empty string matches all names.
-    [DataMember(IsRequired = false)]
-    string Search = "";
+description: The maximum number of matching records to return.
+required int PageSize = 50;
 
-    description: Limits results to one lifecycle status when specified.
-    [DataMember(IsRequired = false)]
-    SurveyStatus Status = SurveyStatus.Unspecified;
-}
+description: Matches part of the template name. An empty string matches all names.
+optional Search = '';
+
+description: Limits results to one lifecycle status when specified.
+optional SurveyStatus Status = SurveyStatus.Unspecified;
 
 description: Reports the outcome of the survey template lookup.
 data GetSurveyTemplatesResponse : BaseServiceResponse { }
 ```
 
-Write each property as `Type Name;` or `Type Name = expression;`. Use C# syntax for types, initializers, and an optional base class after `:`. The generator adds `[DataContract]` and `[DataMember(IsRequired = true)]` unless the declaration provides those attributes explicitly. Use `[DataMember(IsRequired = false)]` for a member that older messages may omit. Initializers set values on normal construction. The deserializer determines how omitted members are populated.
+Write a property as `Name;` or `Name = expression;` to use the default type, `string`. Put an explicit C# type before the name for other types, as in `int Offset = 0;`. Data property types support C# forms such as generic types, nullable types, and qualified names including `global::`. Use C# expressions for initializers and a C# type for an optional base class after `:`. End every property with a semicolon. The generator adds `[DataContract]` to the class and `[DataMember]` with the appropriate `IsRequired` setting to each property unless you supply those attributes explicitly.
+
+A property whose type is another `data` class in the project gets a fresh instance when you omit its initializer. The referenced class can appear later in the file or in another `.codecontract` file. Use a `using` directive or a qualified name for a type in another namespace. To start with no instance, set the property explicitly to `null`.
+
+```codecontract
+data CustomerInformation
+{
+    AddressInformation Address;
+    optional AddressInformation BillingAddress = null;
+}
+
+data AddressInformation
+{
+    Street = '';
+    Street2 = '';
+}
+```
+
+For recursive data classes, set a property in each construction cycle explicitly to `null`. The compiler reports `CODESVC002` on an implicit default that would create a construction cycle.
+
+Use `T[]` on a data property to generate a `List<T>`. Each object gets its own empty list by default. Use `= null` to leave the property without a list, or provide a C# collection expression to seed it. Repeating the brackets, as in `T[][]`, produces a list of lists. Ranked types such as `T[,]` retain their C# array type.
+
+```codecontract
+data CustomerResponse : BaseServiceResponse
+{
+    CustomerInformation[] Customers;
+    optional CustomerInformation[]? ArchivedCustomers = null;
+}
+```
+
+Use `''` as the entire initializer for an empty string or GUID. For example, `Search = '';` initializes to `string.Empty` and `Guid CustomerId = '';` initializes to `Guid.Empty`. The shorthand also works with qualified names such as `System.Guid` and nullable spellings such as `Guid?`. For nullable properties, `''` still initializes an empty value. Use `null` to initialize a null value.
+
+Use `Guid`, `guid`, `uid`, or `id` as the property type for a `System.Guid`. The aliases work in nullable and collection types too, as in `id? CustomerId = null;` and `uid[] CustomerIds = [];`. Escape or qualify a user-defined type with the same name, as in `@id` or `MyNamespace.id`.
+
+Properties are required by default. Write `required` to make that explicit, or prefix a property with `optional` to allow older messages to omit it. These modifiers control serialized member presence. For custom serialization metadata such as a wire name, write an explicit `[DataMember(...)]` in place of the modifier.
+
+Initializers set values on normal construction. A reference property can start at `null`, and the generator preserves its declared type. Add `?` explicitly to tell C# nullable reference analysis that a reference can be null. Use a nullable value type, such as `int?`, to store null in a value property. The deserializer determines how omitted members are populated.
+
+If a C# type is named `optional` or `required`, escape the name as `@optional` or `@required` when using it as a property type.
+
+## Declare enums
+
+Use C# enum syntax and omit the access modifier. The generator emits a public enum in the file namespace. The body uses braces and comma-separated members. A trailing comma and a semicolon after the closing brace are both optional. C# underlying types, explicit values, attributes, and XML documentation comments work as written. Serialization attributes are emitted only when you write them.
+
+```codecontract
+enum SurveyStatus
+{
+    Unspecified,
+    Draft,
+    Published,
+    Closed,
+    Archived
+}
+
+data SurveySummaryInformation
+SurveyStatus Status = Unspecified;
+```
+
+In a data property initializer, a single member name, optionally in parentheses, can stand in for its qualified value when the property's type is an enum declared in the DSL. The enum can appear before or after the property, or in another `.codecontract` file in the same project. The generator turns `Unspecified` into `SurveyStatus.Unspecified` when that member exists. It preserves C# escapes on member names such as `@event`. You can also write the qualified form directly. Use it for external enums or when combining flag values.
+
+Keep existing member values stable when an enum is already used on the wire. Apply the same C# rules for flags and explicit numeric values.
+
+## Highlight and complete contracts in an editor
+
+From the repository root on Windows, run the editor installer and reopen the editor. Pass `-Editor VisualStudio` or `-Editor VSCode` to install for just one editor.
+
+```powershell
+./CODE.Framework.Services.Dsl/Editor/Install-CodeContractHighlighting.ps1
+```
+
+Visual Studio and VS Code include support for TextMate grammars. The installer adds the `.codecontract` grammar and snippets to both editors, plus a theme mapping for Visual Studio. In VS Code it registers the files through a syntax-and-snippets package. This setup uses the editors' built-in support and needs no separate TextMate installation or runtime. CLI builds work independently of the editor setup.
+
+In a `.codecontract` file, use the editor's completion list (`Ctrl+Space` with standard shortcuts) for snippets such as `using`, `using-alias`, `using-static`, `data`, `enum`, `property`, `property-typed`, `property-data`, `property-list`, `property-guid`, `property-enum`, `optional`, `required`, and `response`. These completions insert DSL syntax with editable placeholders.
+
+Enter enum member names manually in `.codecontract` files. Typing `=` or `SurveyStatus.` does not open a list of enum members in the DSL. Normal C# IntelliSense can list the members of the generated enum when you use it in a `.cs` file.
 
 ## Highlight contract examples on the web
 
-Register `CODE.Framework.Services.Dsl/Editor/HighlightJs/codecontract.js` from the Services repository with highlight.js 11 to style `codecontract` code blocks. It recognizes operation declarations, REST shortcuts, C# attributes, comments, and inline Markdown in documentation values.
+Register `CODE.Framework.Services.Dsl/Editor/HighlightJs/codecontract.js` from the Services repository with highlight.js 11 to style `codecontract` code blocks. It recognizes imports, contracts and operations, REST shortcuts, C# attributes, data declarations and properties, enums and their members, comments, and Markdown in documentation values.
 
 On a web page that already loads highlight.js and a theme, serve `codecontract.js` and load it after highlight.js. The script registers the language before `highlightAll()` runs.
 

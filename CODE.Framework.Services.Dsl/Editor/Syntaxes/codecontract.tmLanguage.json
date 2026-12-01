@@ -8,9 +8,24 @@
     { "include": "#rest-shortcut" },
     { "include": "#attributes" },
     { "include": "#data" },
+    { "include": "#enum" },
+    { "include": "#using" },
     { "include": "#declarations" }
   ],
   "repository": {
+    "using": {
+      "begin": "\\b(using)\\b",
+      "end": ";",
+      "beginCaptures": {
+        "1": { "name": "keyword.other.using.codecontract" }
+      },
+      "patterns": [
+        { "include": "#comments" },
+        { "name": "storage.modifier.codecontract", "match": "\\b(?:static|unsafe)\\b" },
+        { "name": "entity.name.type.alias.codecontract", "match": "@?[\\p{L}_]\\w*(?=[ \\t]*=)" },
+        { "name": "entity.name.namespace.codecontract", "match": "@?[\\p{L}_][\\w.:@]*" }
+      ]
+    },
     "comments": {
       "patterns": [
         {
@@ -26,8 +41,8 @@
     },
     "data": {
       "name": "meta.data.codecontract",
-      "begin": "\\b(data)[ \\t]+(@?[\\p{L}_]\\w*)[ \\t]*(?=[:{]|$)",
-      "end": "\\}",
+      "begin": "\\b(data)[ \\t]+(@?[\\p{L}_]\\w*)(?![ \\t]*[=;(])(?=[ \\t:{]|--|//|/\\*|\\\\\\\\|$)",
+      "end": "\\}|(?=\\b(?:data|contract|enum)[ \\t]+@?[\\p{L}_]\\w*(?![ \\t]*[=;(])(?=[ \\t:{]|--|//|/\\*|\\\\\\\\|$))",
       "beginCaptures": {
         "1": { "name": "storage.type.class.codecontract" },
         "2": { "name": "entity.name.type.class.codecontract" }
@@ -44,6 +59,13 @@
           "captures": { "1": { "name": "storage.type.codecontract" } }
         },
         {
+          "match": "\\b(optional|required)[ \\t]+(@?[\\p{L}_]\\w*)(?=[ \\t]*[=;])",
+          "captures": {
+            "1": { "name": "storage.modifier.codecontract" },
+            "2": { "name": "variable.other.property.codecontract" }
+          }
+        },
+        {
           "match": "(@?[\\p{L}_][\\w.:@]*(?:<[^;={}]+>)?(?:\\?|\\[[,]*\\])*)[ \\t]+(@?[\\p{L}_]\\w*)(?=[ \\t]*[=;])",
           "captures": {
             "1": { "name": "storage.type.codecontract" },
@@ -51,13 +73,54 @@
           }
         },
         {
+          "name": "variable.other.property.codecontract",
+          "match": "@?[\\p{L}_]\\w*(?=[ \\t]*[=;])"
+        },
+        {
+          "name": "storage.modifier.codecontract",
+          "match": "\\b(?:optional|required)\\b"
+        },
+        {
           "begin": "=",
           "end": ";",
-          "patterns": [{ "include": "#attribute-values" }]
+          "patterns": [
+            { "name": "constant.language.empty.codecontract", "match": "''" },
+            { "include": "#attribute-values" },
+            {
+              "name": "variable.other.enummember.codecontract",
+              "match": "@?[\\p{L}_]\\w*(?=[ \\t]*;)"
+            }
+          ]
         },
         {
           "name": "punctuation.separator.codecontract",
           "match": "[{;]"
+        }
+      ]
+    },
+    "enum": {
+      "name": "meta.enum.codecontract",
+      "begin": "\\b(enum)[ \\t]+(@?[\\p{L}_]\\w*)(?=[ \\t:{]|--|//|/\\*|\\\\\\\\|$)",
+      "end": "\\}",
+      "beginCaptures": {
+        "1": { "name": "storage.type.enum.codecontract" },
+        "2": { "name": "entity.name.type.enum.codecontract" }
+      },
+      "patterns": [
+        { "include": "#comments" },
+        { "include": "#attributes" },
+        {
+          "match": ":[ \\t]*(@?[\\p{L}_][\\w.:@]*)",
+          "captures": { "1": { "name": "storage.type.codecontract" } }
+        },
+        {
+          "name": "variable.other.enummember.codecontract",
+          "match": "@?[\\p{L}_]\\w*(?=[ \\t]*(?:[=,}]|$))"
+        },
+        {
+          "begin": "=",
+          "end": "(?=[,}])",
+          "patterns": [{ "include": "#attribute-values" }]
         }
       ]
     },
@@ -71,7 +134,7 @@
           }
         },
         {
-          "match": "\\b(contract)[ \\t]+(@?[\\p{L}_][\\w]*)",
+          "match": "\\b(contract)[ \\t]+(@?[\\p{L}_]\\w*)(?![ \\t]*[=;(])(?=[ \\t{]|--|//|/\\*|\\\\\\\\|$)",
           "captures": {
             "1": { "name": "storage.type.interface.codecontract" },
             "2": { "name": "entity.name.type.interface.codecontract" }
@@ -199,7 +262,7 @@
         },
         {
           "name": "constant.language.codecontract",
-          "match": "\\b(?:true|false|null)\\b"
+          "match": "\\b(?:true|false|null|default)\\b"
         },
         {
           "name": "constant.numeric.codecontract",

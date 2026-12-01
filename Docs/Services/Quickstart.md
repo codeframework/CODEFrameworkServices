@@ -4,42 +4,41 @@ This tutorial adds a small catalog API to the Services solution's existing sampl
 
 ## 1. Declare the contract
 
-Create `Sample.Contracts/ICatalogService.codecontract`. The sample contracts project already includes root-level `.codecontract` files and references the generator.
+Create `Sample.Contracts/ICatalogService.codecontract`. The sample contracts project already includes `.codecontract` files in the project directory and its subdirectories, and references the generator.
+
+For syntax coloring and snippets in Visual Studio or VS Code, follow the optional [editor setup](Contract%20DSL.md#highlight-and-complete-contracts-in-an-editor).
 
 ```codecontract
 namespace Sample.Contracts
 
 summary: Looks up catalog items.
 contract ICatalogService
-{
-    summary: Looks up an item by SKU.
-    description: Returns the display name for the requested SKU.
-    [Rest(Method = RestMethods.Get, Name = "item")]
-    GetItem;
-}
+
+summary: Looks up an item by SKU.
+description: Returns the display name for the requested SKU.
+[Rest(Method = RestMethods.Get, Name = "item")]
+GetItem;
 ```
 
 The generator emits `Task<GetItemResponse> GetItem(GetItemRequest request)`. The operation name stays `GetItem`.
 
 ## 2. Define the messages and implement the operation
 
-Append these data declarations to `Sample.Contracts/ICatalogService.codecontract`, after the closing brace of the contract.
+Append these data declarations to `Sample.Contracts/ICatalogService.codecontract`, after the last operation. The first `data` declaration ends the contract.
 
 ```codecontract
 description: Identifies the catalog item to look up.
 data GetItemRequest
-{
-    description: The catalog SKU to match exactly.
-    [RestUrlParameter]
-    string Sku = "";
-}
+
+description: The catalog SKU to match exactly.
+[RestUrlParameter]
+Sku = '';
 
 description: Returns the catalog item's display name.
 data GetItemResponse : BaseServiceResponse
-{
-    description: The display name when an item was found.
-    string DisplayName = "";
-}
+
+description: The display name when an item was found.
+DisplayName = '';
 ```
 
 Create `Sample.Services.Implementation/CatalogService.cs`.

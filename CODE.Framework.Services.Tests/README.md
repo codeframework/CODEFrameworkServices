@@ -8,7 +8,7 @@ dotnet test CODE.Framework.Services.Tests/CODE.Framework.Services.Tests.csproj
 
 All dependencies are public. If a machine-level private feed prevents restore, use `dotnet restore CODE.Framework.Services.Tests/CODE.Framework.Services.Tests.csproj --source https://api.nuget.org/v3/index.json`, then run the test command with `--no-restore`.
 
-To run just the DSL generator tests, add `--filter FullyQualifiedName~ContractGeneratorTests`. These tests cover operation signatures with or without empty parentheses, comment markers, and generated data classes with member defaults, documentation, and serialization metadata.
+To run just the DSL generator tests, add `--filter FullyQualifiedName~ContractGeneratorTests`. These tests cover operation signatures with or without empty parentheses, comment markers, and generated data classes with omitted string types, GUID aliases, list properties, empty and null defaults, documentation, and required or optional serialization. They also check C# enum declarations and unqualified enum defaults, declaration boundaries when contracts and data classes omit braces, scoped using directives, and implicit nested defaults and cycle diagnostics across DSL files.
 
 To test the highlight.js grammar from the repository root, use Node.js 20 or later. Install highlight.js into the ignored build folder and run the Node tests.
 
@@ -18,6 +18,8 @@ npm install --prefix $highlightTestPath --no-save --no-package-lock highlight.js
 $env:NODE_PATH = Join-Path $highlightTestPath 'node_modules'
 node --test CODE.Framework.Services.Dsl/Editor/HighlightJs/codecontract.test.cjs
 ```
+
+To check the TextMate setup, run the [editor installer](../Docs/Services/Contract%20DSL.md#highlight-and-complete-contracts-in-an-editor), reopen the editor, and open `Sample.Contracts/ISampleDslService.codecontract`. Check the colors on contract and data declarations, documentation keys, comments, the `required` and `optional` modifiers, and enum members. Check snippet expansion with a prefix such as `property-enum`.
 
 The HTTP fixture starts real Kestrel on an operating-system-assigned loopback port, using CODE Framework's service registration and routing. No external service, fixed port, credentials, or mock transport is required. Tests check a server-generated identity, calculated responses, and independently recorded server executions. The fixture shuts down the host after the class completes.
 

@@ -8,6 +8,60 @@
     <array>
       <dict>
         <key>scope</key>
+        <string>keyword.other.using.codecontract, keyword.other.namespace.codecontract, storage.type.class.codecontract, storage.type.enum.codecontract, storage.type.interface.codecontract, storage.type.codecontract, storage.modifier.codecontract, storage.modifier.async.codecontract, storage.modifier.sync.codecontract, constant.language.rest-method.codecontract, constant.language.codecontract, entity.name.tag.documentation.codecontract, punctuation.separator.key-value.codecontract, keyword.operator.literal-block.codecontract</string>
+        <key>settings</key>
+        <dict>
+          <key>vsclassificationtype</key>
+          <string>keyword</string>
+        </dict>
+      </dict>
+      <dict>
+        <key>scope</key>
+        <string>comment.line.codecontract, comment.block.codecontract</string>
+        <key>settings</key>
+        <dict>
+          <key>vsclassificationtype</key>
+          <string>comment</string>
+        </dict>
+      </dict>
+      <dict>
+        <key>scope</key>
+        <string>entity.name.type.class.codecontract</string>
+        <key>settings</key>
+        <dict>
+          <key>vsclassificationtype</key>
+          <string>class name</string>
+        </dict>
+      </dict>
+      <dict>
+        <key>scope</key>
+        <string>entity.name.type.interface.codecontract</string>
+        <key>settings</key>
+        <dict>
+          <key>vsclassificationtype</key>
+          <string>interface name</string>
+        </dict>
+      </dict>
+      <dict>
+        <key>scope</key>
+        <string>entity.name.type.enum.codecontract</string>
+        <key>settings</key>
+        <dict>
+          <key>vsclassificationtype</key>
+          <string>enum name</string>
+        </dict>
+      </dict>
+      <dict>
+        <key>scope</key>
+        <string>variable.other.enummember.codecontract</string>
+        <key>settings</key>
+        <dict>
+          <key>vsclassificationtype</key>
+          <string>enum member name</string>
+        </dict>
+      </dict>
+      <dict>
+        <key>scope</key>
         <string>entity.name.function.codecontract</string>
         <key>settings</key>
         <dict>
@@ -15,6 +69,35 @@
           <string>method name</string>
         </dict>
       </dict>
+      <dict>
+        <key>scope</key>
+        <string>variable.other.property.codecontract</string>
+        <key>settings</key>
+        <dict>
+          <key>vsclassificationtype</key>
+          <string>property name</string>
+        </dict>
+      </dict>
+      <dict>
+        <key>scope</key>
+        <string>constant.language.empty.codecontract, string.quoted.double.codecontract, string.quoted.double.verbatim.codecontract, string.quoted.double.raw.codecontract, string.quoted.single.codecontract, markup.inline.raw.string.markdown, markup.fenced_code.block.markdown</string>
+        <key>settings</key>
+        <dict>
+          <key>vsclassificationtype</key>
+          <string>string</string>
+        </dict>
+      </dict>
+      <dict>
+        <key>scope</key>
+        <string>constant.numeric.codecontract</string>
+        <key>settings</key>
+        <dict>
+          <key>vsclassificationtype</key>
+          <string>number</string>
+        </dict>
+      </dict>
     </array>
+    <key>uuid</key>
+    <string>16A50A3D-B95D-42AE-8E8D-51F734C030E9</string>
   </dict>
 </plist>

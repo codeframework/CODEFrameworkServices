@@ -24,6 +24,7 @@ test("highlights the sample contract and its shorthand and typed operations", ()
   assert.match(html, /<span class="hljs-type">GetCustomersResponse<\/span> <span class="hljs-title function_">PutCustomer<\/span>\(<span class="hljs-type">GetCustomersRequest<\/span>\)/);
   assert.match(html, /<span class="hljs-comment">-- synchronous!<\/span>/);
   assert.match(html, /the --running-- build <span class="hljs-code">`version`<\/span>/);
+  assert.match(html, /<span class="hljs-title function_">DeleteCustomer<\/span>;[\s\S]*<span class="hljs-title class_">SampleCustomerSearchCriteria<\/span>/);
 });
 
 test("highlights every REST shortcut case-insensitively and colors ordinary attributes", () => {
@@ -94,21 +95,105 @@ test("highlights data classes, properties, and default values without changing o
     "data SurveyResponse : BaseServiceResponse",
     "{",
     "  description: The name shown on the --survey-- list.",
-    "  [DataMember(IsRequired = false)]",
-    '  string? Search = "https://example.test/--"; -- field comment',
+    '  optional string? Search = "https://example.test/--"; -- field comment',
     "  global::System.Collections.Generic.List<int> Codes = new() { 1, 2 };",
-    "  int Count;",
+    "  required int Count;",
+    "  @optional CompatibilityType;",
     "}",
+    "data Paging -- standalone class",
+    "{ int PageSize = 50; }",
     "contract ISurvey { SurveyResponse GetSurvey; }",
   ].join("\n");
   const html = highlight(source);
   assert.match(html, /<span class="hljs-keyword">data<\/span> <span class="hljs-title class_">SurveyResponse<\/span> : <span class="hljs-type">BaseServiceResponse<\/span>/);
   assert.match(html, /<span class="hljs-attr">description<\/span>: The name shown on the --survey-- list\./);
-  assert.match(html, /<span class="hljs-title">DataMember<\/span>/);
-  assert.match(html, /<span class="hljs-type">string\?<\/span> <span class="hljs-property">Search<\/span>/);
+  assert.match(html, /<span class="hljs-keyword">optional<\/span> <span class="hljs-type">string\?<\/span> <span class="hljs-property">Search<\/span>/);
   assert.match(html, /<span class="hljs-string">&quot;https:\/\/example\.test\/--&quot;<\/span>/);
   assert.match(html, /<span class="hljs-comment">-- field comment<\/span>/);
   assert.match(html, /<span class="hljs-type">global::System\.Collections\.Generic\.List&lt;int&gt;<\/span> <span class="hljs-property">Codes<\/span>/);
-  assert.match(html, /<span class="hljs-property">Count<\/span>;/);
+  assert.match(html, /<span class="hljs-keyword">required<\/span> <span class="hljs-type">int<\/span> <span class="hljs-property">Count<\/span>;/);
+  assert.match(html, /<span class="hljs-type">@optional<\/span> <span class="hljs-property">CompatibilityType<\/span>;/);
+  assert.match(html, /<span class="hljs-title class_">Paging<\/span> <span class="hljs-comment">-- standalone class<\/span>/);
   assert.match(html, /<span class="hljs-title function_">GetSurvey<\/span>;/);
+});
+
+test("highlights consecutive brace-free data and contract declarations", () => {
+  const html = highlight([
+    "data FindRequest",
+    'optional Search = "data is just a string here";',
+    'required Title = "Report";',
+    "Name = '';",
+    "Guid CustomerId = ''; -- empty identifier",
+    "char Separator = '|';",
+    'Notes;',
+    "data Details;",
+    "data EmptyRequest",
+    "contract ISearch",
+    "[Get] Find;",
+    "data FindResponse : BaseServiceResponse",
+    "required int Count = 0;",
+  ].join("\n"));
+  for (const name of ["FindRequest", "EmptyRequest", "ISearch", "FindResponse"]) {
+    assert.ok(html.includes(`<span class="hljs-title class_">${name}</span>`));
+  }
+  assert.match(html, /<span class="hljs-type">data<\/span> <span class="hljs-property">Details<\/span>;/);
+  assert.match(html, /<span class="hljs-keyword">optional<\/span> <span class="hljs-property">Search<\/span> = /);
+  assert.match(html, /<span class="hljs-keyword">required<\/span> <span class="hljs-property">Title<\/span> = /);
+  assert.match(html, /<span class="hljs-property">Name<\/span> = <span class="hljs-literal">&#x27;&#x27;<\/span>/);
+  assert.match(html, /<span class="hljs-type">Guid<\/span> <span class="hljs-property">CustomerId<\/span> = <span class="hljs-literal">&#x27;&#x27;<\/span>/);
+  assert.match(html, /<span class="hljs-property">Separator<\/span> = <span class="hljs-string">&#x27;\|&#x27;<\/span>/);
+  assert.match(html, /<span class="hljs-property">Notes<\/span>;/);
+  assert.match(html, /<span class="hljs-literal">Get<\/span>\] <span class="hljs-title function_">Find<\/span>;/);
+  assert.match(html, /<span class="hljs-property">Count<\/span> = <span class="hljs-number">0<\/span>;/);
+});
+
+test("highlights every GUID alias as a property type", () => {
+  const aliases = ["Guid", "guid", "uid", "id"];
+  const html = highlight(["data Identifiers", ...aliases.map((alias, index) => `${alias} Identifier${index} = '';`), "id = '';"].join("\n"));
+  for (const [index, alias] of aliases.entries()) {
+    assert.ok(html.includes(`<span class="hljs-type">${alias}</span> <span class="hljs-property">Identifier${index}</span>`));
+  }
+  assert.match(html, /<span class="hljs-property">id<\/span> = /);
+});
+
+test("highlights enum declarations, member values, and their boundary with data classes", () => {
+  const html = highlight([
+    "data Request",
+    "SurveyStatus Status = Draft;",
+    "[System.Flags]",
+    "enum SurveyStatus : ushort",
+    "{",
+    "  None,",
+    "  [System.Obsolete] Draft = 1 << 2, -- old name",
+    "  Published = 0x10,",
+    "}",
+    "data Response",
+  ].join("\n"));
+  assert.match(html, /<span class="hljs-keyword">enum<\/span> <span class="hljs-title class_">SurveyStatus<\/span> : <span class="hljs-type">ushort<\/span>/);
+  assert.match(html, /<span class="hljs-property">Status<\/span> = <span class="hljs-variable constant_">Draft<\/span>;/);
+  assert.match(html, /<span class="hljs-variable constant_">None<\/span>,/);
+  assert.match(html, /<span class="hljs-variable constant_">Draft<\/span> = <span class="hljs-number">1<\/span> &lt;&lt; <span class="hljs-number">2<\/span>,/);
+  assert.match(html, /<span class="hljs-comment">-- old name<\/span>/);
+  assert.match(html, /<span class="hljs-title class_">Response<\/span>/);
+});
+
+test("highlights nested data properties with implied and null defaults", () => {
+  const html = highlight("data CustomerInformation\nAddressInformation Address;\noptional AddressInformation BillingAddress = null;");
+  assert.match(html, /<span class="hljs-type">AddressInformation<\/span> <span class="hljs-property">Address<\/span>;/);
+  assert.match(html, /<span class="hljs-type">AddressInformation<\/span> <span class="hljs-property">BillingAddress<\/span> = <span class="hljs-literal">null<\/span>/);
+});
+
+test("highlights list property types and their default expressions", () => {
+  const html = highlight("data Response\nCustomerInformation[] Customers;\noptional CustomerInformation[]? Archived = null;\nint[][] Groups = [];");
+  assert.match(html, /<span class="hljs-type">CustomerInformation\[\]<\/span> <span class="hljs-property">Customers<\/span>;/);
+  assert.match(html, /<span class="hljs-type">CustomerInformation\[\]\?<\/span> <span class="hljs-property">Archived<\/span> = <span class="hljs-literal">null<\/span>/);
+  assert.match(html, /<span class="hljs-type">int\[\]\[\]<\/span> <span class="hljs-property">Groups<\/span> = \[\];/);
+});
+
+test("highlights C# using directives and following declarations", () => {
+  const html = highlight("using System;\nusing Alias = Sample.Contracts.Customer;\nnamespace Sample.Contracts\nusing static System.Math;\ndata Request { }");
+  assert.match(html, /<span class="hljs-keyword">using<\/span> <span class="hljs-title">System<\/span>;/);
+  assert.match(html, /<span class="hljs-keyword">using<\/span> <span class="hljs-attr">Alias<\/span> = <span class="hljs-title">Sample\.Contracts\.Customer<\/span>;/);
+  assert.match(html, /<span class="hljs-keyword">using<\/span> <span class="hljs-keyword">static<\/span> <span class="hljs-title">System\.Math<\/span>;/);
+  assert.match(html, /<span class="hljs-keyword">data<\/span> <span class="hljs-title class_">Request<\/span>/);
 });

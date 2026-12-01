@@ -25,7 +25,7 @@ function codeContract(hljs) {
     hljs.APOS_STRING_MODE,
     { scope: "attr", match: hljs.regex.concat(identifier, /(?=[ \t]*=(?!=))/) },
     { match: [/\bRestMethods/, /\./, identifier], scope: { 1: "type", 3: "literal" } },
-    { scope: "literal", match: /\b(?:true|false|null)\b/ },
+    { scope: "literal", match: /\b(?:true|false|null|default)\b/ },
     hljs.C_NUMBER_MODE,
   ];
   attributeValues.push(
@@ -72,17 +72,43 @@ function codeContract(hljs) {
     ],
   };
   const propertyType = hljs.regex.concat(attributeName, /(?:<[^;={}\r\n]+>)?(?:\?|\[[,]*\])*/);
+  const declarationEnd = /(?![ \t\r\n]*[=;(])(?=[ \t\r\n:{]|--|\/\/|\/\*|\\\\|$)/;
+  const nextDeclaration = hljs.regex.concat(/\b(?:data|contract|enum)\b/, space, identifier, declarationEnd);
+  const propertyName = hljs.regex.concat(identifier, /(?=[ \t]*[=;])/);
+  const requiredness = /\b(?:optional|required)\b/;
   const data = {
-    begin: [/\bdata\b/, space, identifier, /[ \t]*(?=[:{]|$)/],
+    begin: [/\bdata\b/, space, identifier, declarationEnd],
     beginScope: { 1: "keyword", 3: "title.class" },
-    end: /\}/,
+    end: `\\}|(?=${nextDeclaration})`,
     contains: [
       ...documentation,
       ...comments,
       attributes,
       { match: [/:[ \t]*/, propertyType], scope: { 2: "type" } },
-      { match: [propertyType, space, hljs.regex.concat(identifier, /(?=[ \t]*[=;])/)], scope: { 1: "type", 3: "property" } },
-      { begin: /=/, end: /;/, contains: attributeValues },
+      { match: [requiredness, space, propertyName], scope: { 1: "keyword", 3: "property" } },
+      { match: [propertyType, space, propertyName], scope: { 1: "type", 3: "property" } },
+      { scope: "property", match: propertyName },
+      { scope: "keyword", match: requiredness },
+      {
+        begin: /=/, end: /;/,
+        contains: [
+          { scope: "literal", match: /''/ },
+          ...attributeValues,
+          { scope: "variable.constant", match: hljs.regex.concat(identifier, /(?=[ \t]*;)/) },
+        ],
+      },
+    ],
+  };
+  const enumDeclaration = {
+    begin: [/\benum\b/, space, identifier, declarationEnd],
+    beginScope: { 1: "keyword", 3: "title.class" },
+    end: /\}/,
+    contains: [
+      ...comments,
+      attributes,
+      { match: [/:[ \t]*/, attributeName], scope: { 2: "type" } },
+      { scope: "variable.constant", match: hljs.regex.concat(identifier, /(?=[ \t]*(?:[=,}]|$))/) },
+      { begin: /=/, end: /(?=[,}])/, contains: attributeValues },
     ],
   };
 
@@ -101,9 +127,19 @@ function codeContract(hljs) {
         },
       },
       attributes,
+      {
+        begin: /\busing\b/, beginScope: "keyword", end: /;/,
+        contains: [
+          ...comments,
+          { scope: "keyword", match: /\b(?:static|unsafe)\b/ },
+          { scope: "attr", match: hljs.regex.concat(identifier, /(?=[ \t]*=)/) },
+          { scope: "title", match: attributeName },
+        ],
+      },
       { match: [/\bnamespace\b/, space, qualifiedName], scope: { 1: "keyword", 3: "title" } },
-      { match: [/\bcontract\b/, space, identifier], scope: { 1: "keyword", 3: "title.class" }, relevance: 5 },
+      { match: [/\bcontract\b/, space, identifier, declarationEnd], scope: { 1: "keyword", 3: "title.class" }, relevance: 5 },
       data,
+      enumDeclaration,
       { scope: "keyword", match: /\b(?:async|sync)\b|>/ },
       { match: [qualifiedName, space, hljs.regex.concat(identifier, operationEnd)], scope: { 1: "type", 3: "title.function" } },
       { scope: "title.function", match: hljs.regex.concat(identifier, operationEnd) },

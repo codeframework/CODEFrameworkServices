@@ -1,13 +1,13 @@
 {
   "name": "codecontract",
   "displayName": "CODE Framework Contracts",
-  "description": "Syntax highlighting for CODE Framework service contracts.",
-  "version": "0.1.8",
+  "description": "Syntax highlighting and completion snippets for CODE Framework service contracts.",
+  "version": "0.1.19",
   "publisher": "code-framework",
   "engines": {
     "vscode": "^1.74.0"
   },
-  "categories": ["Programming Languages"],
+  "categories": ["Programming Languages", "Snippets"],
   "contributes": {
     "languages": [
       {
@@ -15,6 +15,12 @@
         "aliases": ["CODE Contract"],
         "extensions": [".codecontract"],
         "configuration": "./language-configuration.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "codecontract",
+        "path": "./codecontract.snippets.json"
       }
     ],
     "grammars": [

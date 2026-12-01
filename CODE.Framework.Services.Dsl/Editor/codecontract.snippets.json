@@ -1,0 +1,147 @@
+{
+  "Using directive": {
+    "prefix": "using",
+    "body": "using ${1:System};",
+    "description": "Import a namespace for this contract file."
+  },
+  "Using alias": {
+    "prefix": "using-alias",
+    "body": "using ${1:Name} = ${2:Namespace.Type};",
+    "description": "Give a namespace or type a shorter name in this file."
+  },
+  "Using static": {
+    "prefix": "using-static",
+    "body": "using static ${1:System.Math};",
+    "description": "Import the static members of a type."
+  },
+  "Namespace": {
+    "prefix": "namespace",
+    "body": "namespace ${1:Sample.Contracts}",
+    "description": "Set the namespace for this file."
+  },
+  "Service contract": {
+    "prefix": "contract",
+    "body": ["contract ${1:IService}", "", "$0"],
+    "description": "Declare a service contract with an implicit end."
+  },
+  "Braced service contract": {
+    "prefix": "contract-braced",
+    "body": ["contract ${1:IService}", "{", "\t$0", "}"],
+    "description": "Declare a service contract with an explicit body."
+  },
+  "Operation": {
+    "prefix": "operation",
+    "body": "${1:GetItems};",
+    "description": "Declare an async operation with inferred request and response types."
+  },
+  "Typed operation": {
+    "prefix": "operation-typed",
+    "body": "${1:GetItemsResponse} ${2:GetItems}(${3:GetItemsRequest});",
+    "description": "Declare an operation with explicit message types."
+  },
+  "Synchronous operation": {
+    "prefix": "sync",
+    "body": "sync ${1:Ping};",
+    "description": "Declare a synchronous operation."
+  },
+  "Synchronous operation shorthand": {
+    "prefix": "blocking",
+    "body": ">${1:Ping};",
+    "description": "Declare a synchronous operation using >."
+  },
+  "REST shortcut": {
+    "prefix": "verb",
+    "body": "[${1:Get}]",
+    "description": "Select a REST verb explicitly."
+  },
+  "REST attribute": {
+    "prefix": "rest",
+    "body": "[Rest(Method = RestMethods.${1:Get}, Name = \"${2:items}\")]",
+    "description": "Set explicit REST metadata using a C# attribute."
+  },
+  "Data class": {
+    "prefix": "data",
+    "body": ["data ${1:Message}", "", "$0"],
+    "description": "Declare a data class with an implicit end."
+  },
+  "Braced data class": {
+    "prefix": "data-braced",
+    "body": ["data ${1:Message}", "{", "\t$0", "}"],
+    "description": "Declare a data class with an explicit body."
+  },
+  "Response data class": {
+    "prefix": "response",
+    "body": ["data ${1:GetItemsResponse} : BaseServiceResponse", "", "$0"],
+    "description": "Declare a response that inherits the framework status properties."
+  },
+  "String property": {
+    "prefix": "property",
+    "body": "${1:Name} = ${2:''};",
+    "description": "Declare a string property with an omitted type."
+  },
+  "Enum": {
+    "prefix": "enum",
+    "body": ["enum ${1:Status}", "{", "\t${2:Unspecified},", "\t${3:Active}", "}", "$0"],
+    "description": "Declare a public enum using C# enum syntax."
+  },
+  "Enum property": {
+    "prefix": "property-enum",
+    "body": "${1:SurveyStatus} ${2:Status} = ${3:Unspecified};",
+    "description": "Declare a property with an unqualified default from a DSL enum."
+  },
+  "Typed property": {
+    "prefix": "property-typed",
+    "body": "${1:int} ${2:Count} = ${3:0};",
+    "description": "Declare a data property with an explicit C# type."
+  },
+  "GUID property": {
+    "prefix": "property-guid",
+    "body": "${1:Guid} ${2:Id} = '';",
+    "description": "Declare a GUID property using Guid, guid, uid, or id."
+  },
+  "Nested data property": {
+    "prefix": "property-data",
+    "body": "${1:AddressInformation} ${2:Address};",
+    "description": "Declare a nested data property with an implied new instance."
+  },
+  "Null nested data property": {
+    "prefix": "property-data-null",
+    "body": "${1:AddressInformation} ${2:BillingAddress} = null;",
+    "description": "Declare a nested data property that starts without an instance."
+  },
+  "List property": {
+    "prefix": "property-list",
+    "body": "${1:CustomerInformation}[] ${2:Customers};",
+    "description": "Declare a list property with a fresh empty list by default."
+  },
+  "Required property": {
+    "prefix": "required",
+    "body": "required ${1:Name} = ${2:''};",
+    "description": "Declare a string that must be present in serialized messages."
+  },
+  "Optional property": {
+    "prefix": "optional",
+    "body": "optional ${1:Search} = ${2:''};",
+    "description": "Declare a string that older serialized messages may omit."
+  },
+  "Summary": {
+    "prefix": "summary",
+    "body": "summary: ${1:Summarize the declaration.}",
+    "description": "Add a summary to the next declaration."
+  },
+  "Description": {
+    "prefix": "description",
+    "body": "description: ${1:Describe the declaration.}",
+    "description": "Add a description to the next declaration."
+  },
+  "Multiline description": {
+    "prefix": "description-block",
+    "body": ["description: |", "\t${1:Describe the declaration.}", "$0"],
+    "description": "Add a literal Markdown description block."
+  },
+  "External documentation": {
+    "prefix": "externalDocumentation",
+    "body": ["externalDocumentation:", "\tdescription: ${1:Related documentation}", "\turl: ${2:https://example.com}", "$0"],
+    "description": "Add an external documentation link."
+  }
+}
