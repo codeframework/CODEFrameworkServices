@@ -4,18 +4,34 @@
 		<IsRoslynComponent>true</IsRoslynComponent>
 		<EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
 		<NoWarn>$(NoWarn);RS2008</NoWarn>
-		<IsPackable>false</IsPackable>
+		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+		<IncludeBuildOutput>false</IncludeBuildOutput>
+		<SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+		<DevelopmentDependency>true</DevelopmentDependency>
 		<Nullable>enable</Nullable>
 		<Description>Build-time tooling for the CODE Framework Services contract DSL</Description>
+		<PackageReadmeFile>README.md</PackageReadmeFile>
+		<RepositoryUrl>https://github.com/codeframework/CODEFrameworkServices</RepositoryUrl>
 		<GetTargetPathDependsOn>$(GetTargetPathDependsOn);GetDslAnalyzerDependencies</GetTargetPathDependsOn>
+		<TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackDslAnalyzer</TargetsForTfmSpecificContentInPackage>
 	</PropertyGroup>
 	<ItemGroup>
 		<PackageReference Include="Markdig" Version="1.5.1" PrivateAssets="all" GeneratePathProperty="true" />
 		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" PrivateAssets="all" />
+		<None Include="../CODE.Framework.Services.Contracts/CODEFrameworkLogoSmall.png" Pack="true" PackagePath="/" />
+		<None Update="build/CODE.Framework.Services.Dsl.targets" Pack="true" PackagePath="build/CODE.Framework.Services.Dsl.targets" />
+		<None Update="licenses/Markdig.txt" Pack="true" PackagePath="licenses/Markdig.txt" />
+		<None Update="README.md" Pack="true" PackagePath="/" />
 	</ItemGroup>
 	<Target Name="GetDslAnalyzerDependencies">
 		<ItemGroup>
 			<TargetPathWithTargetPlatformMoniker Include="$(PkgMarkdig)/lib/netstandard2.0/Markdig.dll" IncludeRuntimeDependency="false" />
+		</ItemGroup>
+	</Target>
+	<Target Name="PackDslAnalyzer">
+		<ItemGroup>
+			<TfmSpecificPackageFile Include="$(TargetPath)" PackagePath="analyzers/dotnet/cs/" />
+			<TfmSpecificPackageFile Include="$(PkgMarkdig)/lib/netstandard2.0/Markdig.dll" PackagePath="analyzers/dotnet/cs/" />
 		</ItemGroup>
 	</Target>
 </Project>

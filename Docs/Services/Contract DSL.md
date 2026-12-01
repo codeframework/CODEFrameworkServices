@@ -4,7 +4,48 @@ A `.codecontract` file can declare one service interface and any number of data 
 
 ## Enable the generator
 
-In the contracts project, reference the Contracts library and add the generator as an analyzer. Adjust these paths to your checkout. The sample uses .NET Standard 2.0 and a recent C# compiler with support for file-scoped namespaces.
+Use the .NET 10 SDK or later. Add the packages to the C# class library that will contain your shared contracts. To try the generator in a new library, run the following commands.
+
+```powershell
+dotnet new classlib -n Catalog.Contracts -f net10.0
+cd Catalog.Contracts
+dotnet add package CODE.Framework.Services.Contracts
+dotnet add package CODE.Framework.Services.Dsl
+```
+
+In Visual Studio, you can install the same packages using **Manage NuGet Packages** on the contracts project. If the project already references `CODE.Framework.Services.Contracts`, add only the DSL package. Use matching release versions.
+
+In the project file, add `PrivateAssets="all"` to the DSL reference so that the generator stays in the project that owns the `.codecontract` files. Leave the Contracts reference available to projects that consume the compiled library. The resulting references look like this with your actual versions in place of `VERSION`.
+
+```xml
+<ItemGroup>
+  <PackageReference Include="CODE.Framework.Services.Contracts" Version="VERSION" />
+  <PackageReference Include="CODE.Framework.Services.Dsl" Version="VERSION" PrivateAssets="all" />
+</ItemGroup>
+```
+
+Create `ICatalogService.codecontract` next to the project file.
+
+```codecontract
+contract ICatalogService
+
+description: Looks up a catalog item by SKU.
+GetItem;
+
+data GetItemRequest
+    Sku = '';
+
+data GetItemResponse : BaseServiceResponse
+    DisplayName = '';
+```
+
+Run `dotnet build`. The project now contains the generated `Catalog.Contracts.ICatalogService`, `GetItemRequest`, and `GetItemResponse`. The interface exposes `Task<GetItemResponse> GetItem(GetItemRequest request)`. Reference the compiled contracts project or package from your service implementation and callers. See the [service quickstart](Quickstart.md) for an implementation, REST hosting, and a typed client call.
+
+NuGet registers the generator with Roslyn. The package picks up `.codecontract` files under the project directory automatically, respecting the SDK's default exclusions. The library can also target .NET Standard 2.0 with a recent C# language version. Use C# 12 or later for generated collection expressions. Follow the optional [editor setup](#highlight-and-complete-contracts-in-an-editor) for coloring and snippets. Builds use the same package setup in the IDE and on the command line.
+
+Set `CodeContractFileExcludes` to a semicolon-separated list of paths or patterns to skip during discovery. To manage the file list yourself, set `EnableDefaultCodeContractItems` to `false` and list the files as `AdditionalFiles`. Files already listed as `AdditionalFiles` are included once.
+
+When building the framework from a checkout, you can use project references instead, as `Sample.Contracts` does.
 
 ```xml
 <ItemGroup>
@@ -16,7 +57,7 @@ In the contracts project, reference the Contracts library and add the generator 
 </ItemGroup>
 ```
 
-Use `**/*.codecontract` if declarations live in subfolders. The generator project is currently marked non-packable. Reference it at build time from the checkout. Clients and hosts reference your compiled contracts library.
+Use `**/*.codecontract` in the checkout example if declarations live in subfolders. The packaged build handles recursive discovery automatically.
 
 ## File structure and operation signatures
 

@@ -1,0 +1,7 @@
+<Project>
+	<ItemGroup Condition="'$(MSBuildProjectExtension)' == '.csproj' and '$(EnableDefaultCodeContractItems)' != 'false'">
+		<_CodeContractFiles Include="**/*.codecontract" Exclude="$(DefaultItemExcludes);$(DefaultItemExcludesInProjectFolder);$(DefaultExcludesInProjectFolder);$(CodeContractFileExcludes)" />
+		<_CodeContractFiles Remove="@(AdditionalFiles)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
+		<AdditionalFiles Include="@(_CodeContractFiles)" />
+	</ItemGroup>
+</Project>

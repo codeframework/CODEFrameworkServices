@@ -2,6 +2,8 @@
 
 This tutorial adds a small catalog API to the Services solution's existing sample projects. It uses an async operation with a query parameter, then calls it over HTTP and through a typed .NET client. Start in the Services repository root with the .NET 10 SDK.
 
+Working in your own solution? Start with the [NuGet setup and first build](Contract%20DSL.md#enable-the-generator), then use this tutorial as a guide to implementing, hosting, and calling your service.
+
 ## 1. Declare the contract
 
 Create `Sample.Contracts/ICatalogService.codecontract`. The sample contracts project already includes `.codecontract` files in the project directory and its subdirectories, and references the generator.

@@ -10,6 +10,8 @@ All dependencies are public. If a machine-level private feed prevents restore, u
 
 To run just the DSL generator tests, add `--filter FullyQualifiedName~ContractGeneratorTests`. These tests cover operation signatures with or without empty parentheses, comment markers, and generated data classes with omitted string types, GUID aliases, list properties, empty and null defaults, documentation, and required or optional serialization. They also check C# enum declarations and unqualified enum defaults, declaration boundaries when contracts and data classes omit braces, scoped using directives, and implicit nested defaults and cycle diagnostics across DSL files.
 
+After restoring the solution, run `./CODE.Framework.Services.Tests/Test-DslPackage.ps1` to verify the actual NuGet packages from an isolated local feed. The script tests automatic discovery, exclusions, explicit file registration, root namespace and metadata generation, and use of the generated types by a downstream .NET project. It packs unique local test versions under `obj`.
+
 To test the highlight.js grammar from the repository root, use Node.js 20 or later. Install highlight.js into the ignored build folder and run the Node tests.
 
 ```powershell

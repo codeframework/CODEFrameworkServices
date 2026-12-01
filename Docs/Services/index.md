@@ -21,6 +21,7 @@ flowchart LR
 
 | Task | Guide |
 | --- | --- |
+| Install the DSL packages and build a contract in your project | [Enable the generator](Contract%20DSL.md#enable-the-generator) |
 | Write, implement, host, and call a new service | [Build a service with the contract DSL](Quickstart.md) |
 | Look up operation syntax, REST inference, documentation metadata, or compiler diagnostics | [Contract DSL reference](Contract%20DSL.md) |
 | Design messages, return files, or move a handwritten interface into the DSL | [Design service contracts](Contracts.md) |
@@ -40,4 +41,4 @@ flowchart LR
 | `CODE.Framework.Fundamentals` | Shared configuration and utility code, including the transparent proxy generator used by the client. |
 | `Sample.*` and `CODE.Framework.Services.Tests` | Example contracts, implementations, hosts, and callers, plus generator, client, and host regression tests. |
 
-The shared libraries and generator target .NET Standard 2.0. The ASP.NET Core host and regression tests target .NET 10. Use the .NET 10 SDK to build the solution and run the examples. The guide tracks the Services source tree. For package-based applications, use a version that contains the APIs you intend to call. The DSL generator is currently consumed from source as a build-time project reference.
+The shared libraries and generator target .NET Standard 2.0. The ASP.NET Core host and regression tests target .NET 10. Use the .NET 10 SDK to build the solution and run the examples. The sample projects reference the generator from the checkout. For your own application, add the DSL NuGet package to the contracts project.
