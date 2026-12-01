@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Sample.Services.Implementation;
 using Xunit;
 
 // Framework configuration and proxy caches are process-wide. Keep tests serial;
@@ -36,6 +37,7 @@ public class HttpServiceFixture : IAsyncLifetime
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
         builder.Services.AddSingleton(Log);
         builder.Services.AddSingleton(AsyncState);
+        builder.Services.AddScoped<IUserProvider, FakeUserProvider>();
         builder.Services.AddHostedServices(config =>
         {
             config.Services.Clear();
@@ -44,6 +46,7 @@ public class HttpServiceFixture : IAsyncLifetime
             AsyncConfiguration = new ServiceHandlerConfigurationInstance { ServiceType = typeof(AsyncTestService), RouteBasePath = "/async" };
             config.Services.Add(TestConfiguration);
             config.Services.Add(AsyncConfiguration);
+            config.Services.Add(new ServiceHandlerConfigurationInstance { ServiceType = typeof(UserService), RouteBasePath = "/api/users" });
         });
         _app = builder.Build();
         _app.Use(async (context, next) =>

@@ -1,0 +1,17 @@
+summary: Sample operations written in the contract DSL.
+description: Use the sample service to check availability and retrieve customer information.
+contract ISampleDslService
+
+--- Standard PING feature all our services have -------------------------------------
+description: Checks service availability and returns the --running-- build `version`.
+[Get] >Ping(); -- synchronous!
+
+--- CUSTOMER OPERATIONS -------------------------------------------------------------
+description:
+  Lists customers in the sample application.
+  Each result identifies a customer by `Id`.
+summary: Retrieves a list of customers.
+GetCustomers;
+GetCustomer;
+GetCustomersResponse PutCustomer(GetCustomersRequest);
+DeleteCustomer;

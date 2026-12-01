@@ -1,0 +1,28 @@
+{
+  "name": "codecontract",
+  "displayName": "CODE Framework Contracts",
+  "description": "Syntax highlighting for CODE Framework service contracts.",
+  "version": "0.1.8",
+  "publisher": "code-framework",
+  "engines": {
+    "vscode": "^1.74.0"
+  },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "codecontract",
+        "aliases": ["CODE Contract"],
+        "extensions": [".codecontract"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "codecontract",
+        "scopeName": "source.codecontract",
+        "path": "./Syntaxes/codecontract.tmLanguage.json"
+      }
+    ]
+  }
+}

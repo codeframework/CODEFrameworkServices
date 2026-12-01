@@ -1,0 +1,65 @@
+{
+  "topics": [
+    {
+      "title": "Services Developer Guide",
+      "slug": "Services/Developer-Guide",
+      "link": "Services/index.md",
+      "displayType": "header",
+      "type": "markdown",
+      "settings": {
+        "useDiagramsMermaid": true
+      },
+      "topics": [
+        {
+          "title": "Build a Service with the Contract DSL",
+          "slug": "Services/DSL-Quickstart",
+          "link": "Services/Quickstart.md",
+          "displayType": "topic",
+          "type": "markdown"
+        },
+        {
+          "title": "Contract DSL Reference",
+          "slug": "Services/Contract-DSL",
+          "link": "Services/Contract DSL.md",
+          "displayType": "topic",
+          "type": "markdown"
+        },
+        {
+          "title": "Design Service Contracts",
+          "slug": "Services/Design-Contracts",
+          "link": "Services/Contracts.md",
+          "displayType": "topic",
+          "type": "markdown"
+        },
+        {
+          "title": "Host Services in ASP.NET Core",
+          "slug": "Services/ASPNetCore-Hosting",
+          "link": "Services/Hosting.md",
+          "displayType": "topic",
+          "type": "markdown"
+        },
+        {
+          "title": "API Keys and MCP",
+          "slug": "Services/API-Keys-and-MCP",
+          "link": "Services/API Keys and MCP.md",
+          "displayType": "topic",
+          "type": "markdown"
+        },
+        {
+          "title": "Call Services from .NET",
+          "slug": "Services/DotNet-Clients",
+          "link": "Services/Clients.md",
+          "displayType": "topic",
+          "type": "markdown"
+        },
+        {
+          "title": "Samples and Verification",
+          "slug": "Services/Samples-and-Verification",
+          "link": "Services/Samples.md",
+          "displayType": "topic",
+          "type": "markdown"
+        }
+      ]
+    }
+  ]
+}

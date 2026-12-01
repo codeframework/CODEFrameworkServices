@@ -8,9 +8,22 @@ dotnet test CODE.Framework.Services.Tests/CODE.Framework.Services.Tests.csproj
 
 All dependencies are public. If a machine-level private feed prevents restore, use `dotnet restore CODE.Framework.Services.Tests/CODE.Framework.Services.Tests.csproj --source https://api.nuget.org/v3/index.json`, then run the test command with `--no-restore`.
 
+To run just the DSL generator tests, add `--filter FullyQualifiedName~ContractGeneratorTests`. These tests cover operation signatures with or without empty parentheses, comment markers, and generated data classes with member defaults, documentation, and serialization metadata.
+
+To test the highlight.js grammar from the repository root, use Node.js 20 or later. Install highlight.js into the ignored build folder and run the Node tests.
+
+```powershell
+$highlightTestPath = Join-Path $PWD 'CODE.Framework.Services.Dsl/obj/highlightjs-test'
+npm install --prefix $highlightTestPath --no-save --no-package-lock highlight.js@11.11.1
+$env:NODE_PATH = Join-Path $highlightTestPath 'node_modules'
+node --test CODE.Framework.Services.Dsl/Editor/HighlightJs/codecontract.test.cjs
+```
+
 The HTTP fixture starts real Kestrel on an operating-system-assigned loopback port, using CODE Framework's service registration and routing. No external service, fixed port, credentials, or mock transport is required. Tests check a server-generated identity, calculated responses, and independently recorded server executions. The fixture shuts down the host after the class completes.
 
 Coverage includes POST/GET/PUT/DELETE, inline and named URL parameters, Unicode and reserved characters, binary files and headers, standard server failure responses, concurrent request isolation, in-process configuration, and direct generated-proxy dispatch (reference/value/void/task returns and exceptions).
+
+The sample authentication regression verifies that `POST /api/users/authenticate` accepts credentials in a JSON body and the former GET route with credentials in the path returns 404.
 
 Assertions remain outside ServiceClient.Call callbacks because the current implementation swallows callback exceptions. Test parallelization is disabled because framework configuration and caches are static; one test explicitly exercises concurrent HTTP calls. Synchronous HTTP calls run on workers only to bound test waiting, not to claim async client support. Use `dotnet test --blame-hang --blame-hang-timeout 60s` as an additional process-level guard in CI.
 

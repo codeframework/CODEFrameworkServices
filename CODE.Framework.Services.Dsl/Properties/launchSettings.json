@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "Debug DSL against Sample.Contracts": {
+      "commandName": "DebugRoslynComponent",
+      "targetProject": "..\\Sample.Contracts\\Sample.Contracts.csproj"
+    }
+  }
+}

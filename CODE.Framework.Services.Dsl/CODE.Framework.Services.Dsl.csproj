@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<TargetFramework>netstandard2.0</TargetFramework>
+		<IsRoslynComponent>true</IsRoslynComponent>
+		<EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+		<NoWarn>$(NoWarn);RS2008</NoWarn>
+		<IsPackable>false</IsPackable>
+		<Nullable>enable</Nullable>
+		<Description>Build-time tooling for the CODE Framework Services contract DSL</Description>
+		<GetTargetPathDependsOn>$(GetTargetPathDependsOn);GetDslAnalyzerDependencies</GetTargetPathDependsOn>
+	</PropertyGroup>
+	<ItemGroup>
+		<PackageReference Include="Markdig" Version="1.5.1" PrivateAssets="all" GeneratePathProperty="true" />
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" PrivateAssets="all" />
+	</ItemGroup>
+	<Target Name="GetDslAnalyzerDependencies">
+		<ItemGroup>
+			<TargetPathWithTargetPlatformMoniker Include="$(PkgMarkdig)/lib/netstandard2.0/Markdig.dll" IncludeRuntimeDependency="false" />
+		</ItemGroup>
+	</Target>
+</Project>

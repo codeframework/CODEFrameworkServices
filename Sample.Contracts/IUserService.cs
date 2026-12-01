@@ -24,7 +24,7 @@ public interface IUserService
     [Rest(Method = RestMethods.Get, Name = "user")]
     GetUserResponse GetUser(GetUserRequest request);
 
-    [Rest(Method = RestMethods.Get, Name = "authenticate")]
+    [Rest(Method = RestMethods.Post, Name = "authenticate")]
     [Summary("Authenticates a user.")]
     [Description("Authenticates a user, based on user name and password. If successful, returns the user's `Id`.")]
     AuthenticateUserResponse AuthenticateUser(AuthenticateUserRequest request);
@@ -131,17 +131,14 @@ public class IsAuthenticatedResponse : BaseServiceResponse
 public class AuthenticateUserRequest : BaseServiceRequest
 {
     [DataMember(IsRequired = true)]
-    [RestUrlParameter(Mode = UrlParameterMode.Inline, Sequence = 0)]
     [Description("User name (usually an email address).")]
     public string UserName { get; set; } = string.Empty;
 
     [DataMember(IsRequired = true)]
-    [RestUrlParameter(Mode = UrlParameterMode.Inline, Sequence = 1)]
-    [Description("Password (clear text) - ***Should only ever be called over HTTPS!!!***")]
+    [Description("User password. Use HTTPS when sending credentials.")]
     public string Password { get; set; } = string.Empty;
 
     [DataMember(IsRequired = false)]
-    //[RestUrlParameter(Mode = UrlParameterMode.Named)] // This is the default anyway.
     [Description("Boolean flag, indicating whether the user should be remembered. (*False by default*)")]
     public bool RememberMe { get; set; } = false;
 }

@@ -1,11 +1,31 @@
+using System.Net;
+using System.Net.Http.Json;
 using CODE.Framework.Services.Client;
 using CODE.Framework.Services.Contracts;
+using Sample.Contracts;
 using Xunit;
 
 namespace CODE.Framework.Services.Tests;
 
 public class HttpServiceTests(HttpServiceFixture host) : IClassFixture<HttpServiceFixture>
 {
+    [Fact]
+    public async Task Sample_authentication_accepts_json_post_and_rejects_the_legacy_get_route()
+    {
+        var url = new Uri(new Uri(host.ServiceUrl), "/api/users/authenticate");
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+
+        using var body = new StringContent("""{"userName":"demo@example.com","password":"demo-password","rememberMe":false}""", System.Text.Encoding.UTF8, "application/json");
+        using var post = await client.PostAsync(url, body);
+        Assert.Equal(HttpStatusCode.OK, post.StatusCode);
+        var authentication = Assert.IsType<AuthenticateUserResponse>(await post.Content.ReadFromJsonAsync<AuthenticateUserResponse>());
+        Assert.True(authentication.Success);
+        Assert.NotEqual(Guid.Empty, authentication.Id);
+
+        using var legacyGet = await client.GetAsync($"{url}/demo-user/demo-password");
+        Assert.Equal(HttpStatusCode.NotFound, legacyGet.StatusCode);
+    }
+
     [Theory]
     [InlineData("Calculate")]
     [InlineData("Lookup")]
