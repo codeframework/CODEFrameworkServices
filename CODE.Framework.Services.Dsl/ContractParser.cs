@@ -14,6 +14,16 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
 {
     private const string GuidTypeName = "global::System.Guid";
     private static readonly NameSyntax GuidPropertyType = SyntaxFactory.ParseName(GuidTypeName);
+    private static readonly NameSyntax DateTimePropertyType = SyntaxFactory.ParseName("global::System.DateTime");
+    private static readonly PredefinedTypeSyntax BooleanPropertyType = SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.BoolKeyword));
+    private static readonly PredefinedTypeSyntax StringPropertyType = SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.StringKeyword));
+    private static readonly IReadOnlyDictionary<string, string> Bounds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["min"] = "MinValue",
+        ["minvalue"] = "MinValue",
+        ["max"] = "MaxValue",
+        ["maxvalue"] = "MaxValue"
+    };
     private static readonly IReadOnlyDictionary<string, string> RestVerbs = new[] { "Post", "Get", "Put", "Delete", "Head", "Trace", "Search", "Connect", "PropFind", "PropPatch", "Patch", "Mkcol", "Copy", "Move", "Lock", "Unlock", "Options", "PostOrPut" }.ToDictionary(verb => verb, StringComparer.OrdinalIgnoreCase);
 
     private static readonly string[] RestPrefixes = RestVerbs.Keys.OrderByDescending(verb => verb.Length).ToArray();
@@ -232,6 +242,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         if (propertyType is IdentifierNameSyntax identifier && AtDataMemberSuffix())
         {
             name = identifier.Identifier.Text;
+            propertyType = StringPropertyType;
             type = "string";
         }
         else
@@ -246,8 +257,9 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
 
         string? constructedType = null;
         (string Name, int Position)? identifierDefault = null;
-        var initializer = listType != null ? "[]" : null;
-        if (Accept(SyntaxKind.EqualsToken)) initializer = ReadDataInitializer(ref type, typeReference, out constructedType, out identifierDefault);
+        var initializer = Accept(SyntaxKind.EqualsToken)
+            ? ReadDataInitializer(ref type, propertyType, typeReference, out constructedType, out identifierDefault)
+            : GetImpliedDataInitializer(propertyType, typeReference, listType);
         Expect(SyntaxKind.SemicolonToken, "';' after the data member");
         return new DataMemberDefinition(type, name, initializer, typeReference, constructedType, identifierDefault, firstToken.Span, isRequired, metadata);
     }
@@ -268,9 +280,17 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
     private static TypeSyntax NormalizeDataPropertyType(TypeSyntax type)
     {
         var aliases = type.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
-            .Where(static name => (name.Identifier.Text is "Guid" or "guid" or "uid" or "id") && name.Parent is not (QualifiedNameSyntax or AliasQualifiedNameSyntax));
-        return type.ReplaceNodes(aliases, static (name, _) => GuidPropertyType.WithTriviaFrom(name));
+            .Where(static name => name.Parent is not (QualifiedNameSyntax or AliasQualifiedNameSyntax) && GetDataPropertyAlias(name.Identifier.Text) != null);
+        return type.ReplaceNodes(aliases, static (name, _) => GetDataPropertyAlias(name.Identifier.Text)!.WithTriviaFrom(name));
     }
+
+    private static TypeSyntax? GetDataPropertyAlias(string name) => name switch
+    {
+        "Guid" or "guid" or "uid" or "id" => GuidPropertyType,
+        "boolean" or "bit" => BooleanPropertyType,
+        "datetime" => DateTimePropertyType,
+        _ => null
+    };
 
     private static string? GetListPropertyType(TypeSyntax type)
     {
@@ -283,6 +303,38 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         listType.Append(array.ElementType.ToString()).Append('>', array.RankSpecifiers.Count);
         if (nullable != null) listType.Append('?');
         return listType.ToString();
+    }
+
+    private static string? GetImpliedDataInitializer(TypeSyntax type, string? typeReference, string? listType)
+    {
+        if (type is NullableTypeSyntax) return "null";
+        if (listType != null) return "[]";
+
+        if (type is PredefinedTypeSyntax predefined)
+            return predefined.Keyword.Kind() switch
+            {
+                SyntaxKind.StringKeyword => "string.Empty",
+                SyntaxKind.FloatKeyword => "0f",
+                SyntaxKind.DoubleKeyword => "0d",
+                SyntaxKind.DecimalKeyword => "0m",
+                SyntaxKind.ByteKeyword or SyntaxKind.SByteKeyword or SyntaxKind.ShortKeyword or SyntaxKind.UShortKeyword or
+                    SyntaxKind.IntKeyword or SyntaxKind.UIntKeyword or SyntaxKind.LongKeyword or SyntaxKind.ULongKeyword => "0",
+                _ => null
+            };
+
+        if (type is IdentifierNameSyntax { Identifier.Text: "nint" or "nuint" }) return "0";
+        if (typeReference?.StartsWith("global::", StringComparison.Ordinal) == true) typeReference = typeReference.Substring("global::".Length);
+        return typeReference switch
+        {
+            "System.String" => "string.Empty",
+            "System.Guid" => GuidTypeName + ".Empty",
+            "System.Single" => "0f",
+            "System.Double" => "0d",
+            "System.Decimal" => "0m",
+            "System.Byte" or "System.SByte" or "System.Int16" or "System.UInt16" or "System.Int32" or "System.UInt32" or "System.Int64" or "System.UInt64" => "0",
+            "System.IntPtr" or "System.UIntPtr" or "System.Int128" or "System.UInt128" or "System.Half" or "System.Numerics.BigInteger" or "System.Numerics.Complex" => "default",
+            _ => null
+        };
     }
 
     internal static string? GetDataTypeReference(TypeSyntax? type)
@@ -301,7 +353,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         return reference.ToString();
     }
 
-    private string ReadDataInitializer(ref string type, string? typeReference, out string? constructedType, out (string Name, int Position)? identifierDefault)
+    private string ReadDataInitializer(ref string type, TypeSyntax propertyType, string? typeReference, out string? constructedType, out (string Name, int Position)? identifierDefault)
     {
         constructedType = null;
         identifierDefault = null;
@@ -331,7 +383,13 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         }
 
         while (expression is ParenthesizedExpressionSyntax parenthesized) expression = parenthesized.Expression;
-        if (expression is IdentifierNameSyntax identifier) identifierDefault = (identifier.Identifier.ValueText, identifier.SpanStart);
+        if (expression is IdentifierNameSyntax identifier)
+        {
+            if (Bounds.TryGetValue(identifier.Identifier.Text, out var bound) && GetBoundedType(propertyType, typeReference) is { } boundedType)
+                return initializer.Substring(0, identifier.SpanStart) + boundedType + "." + bound + initializer.Substring(identifier.Span.End);
+
+            identifierDefault = (identifier.Identifier.ValueText, identifier.SpanStart);
+        }
         constructedType = expression switch
         {
             ImplicitObjectCreationExpressionSyntax => typeReference,
@@ -339,6 +397,31 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
             _ => null
         };
         return initializer;
+    }
+
+    private static TypeSyntax? GetBoundedType(TypeSyntax propertyType, string? typeReference)
+    {
+        var type = propertyType is NullableTypeSyntax nullable ? nullable.ElementType : propertyType;
+        if (type is PredefinedTypeSyntax predefined)
+            return predefined.Keyword.Kind() is SyntaxKind.ByteKeyword or SyntaxKind.SByteKeyword or SyntaxKind.ShortKeyword or SyntaxKind.UShortKeyword or
+                SyntaxKind.IntKeyword or SyntaxKind.UIntKeyword or SyntaxKind.LongKeyword or SyntaxKind.ULongKeyword or SyntaxKind.FloatKeyword or
+                SyntaxKind.DoubleKeyword or SyntaxKind.DecimalKeyword or SyntaxKind.CharKeyword ? type : null;
+
+        if (type is IdentifierNameSyntax { Identifier.Text: "nint" or "nuint" }) return type;
+        if (type is IdentifierNameSyntax identifier && identifier.Identifier.Text.StartsWith("@", StringComparison.Ordinal)) return null;
+        if (typeReference?.StartsWith("global::", StringComparison.Ordinal) == true) typeReference = typeReference.Substring("global::".Length);
+
+        var name = typeReference?.StartsWith("System.", StringComparison.Ordinal) == true ? typeReference.Substring("System.".Length) : typeReference;
+        return name switch
+        {
+            "Byte" or "SByte" or "Int16" or "UInt16" or "Int32" or "UInt32" or "Int64" or "UInt64" or "IntPtr" or "UIntPtr" or
+                "Int128" or "UInt128" or "Half" or "Single" or "Double" or "Decimal" or "Char" or "DateTime" or "DateTimeOffset" or "DateOnly" or "TimeOnly" or "TimeSpan" or
+                "NFloat" or "Runtime.InteropServices.NFloat" or
+                "SqlByte" or "SqlInt16" or "SqlInt32" or "SqlInt64" or "SqlDecimal" or "SqlDouble" or "SqlSingle" or "SqlMoney" or "SqlDateTime" or
+                "Data.SqlTypes.SqlByte" or "Data.SqlTypes.SqlInt16" or "Data.SqlTypes.SqlInt32" or "Data.SqlTypes.SqlInt64" or "Data.SqlTypes.SqlDecimal" or
+                "Data.SqlTypes.SqlDouble" or "Data.SqlTypes.SqlSingle" or "Data.SqlTypes.SqlMoney" or "Data.SqlTypes.SqlDateTime" => type,
+            _ => null
+        };
     }
 
     private string ReadEmptyDataInitializer(ref string type)

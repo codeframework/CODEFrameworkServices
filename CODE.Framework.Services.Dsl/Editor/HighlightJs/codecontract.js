@@ -89,6 +89,7 @@ function codeContract(hljs) {
       { match: [propertyType, space, propertyName], scope: { 1: "type", 3: "property" } },
       { scope: "property", match: propertyName },
       { scope: "keyword", match: requiredness },
+      { match: [/=[ \t]*/, /[mM](?:[iI][nN]|[aA][xX])(?:[vV][aA][lL][uU][eE])?/, /(?=[ \t]*;)/], scope: { 2: "literal" } },
       {
         begin: /=/, end: /;/,
         contains: [

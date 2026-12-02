@@ -33,10 +33,10 @@ description: Looks up a catalog item by SKU.
 GetItem;
 
 data GetItemRequest
-    Sku = '';
+    Sku;
 
 data GetItemResponse : BaseServiceResponse
-    DisplayName = '';
+    DisplayName;
 ```
 
 Run `dotnet build`. The project now contains the generated `Catalog.Contracts.ICatalogService`, `GetItemRequest`, and `GetItemResponse`. The interface exposes `Task<GetItemResponse> GetItem(GetItemRequest request)`. Reference the compiled contracts project or package from your service implementation and callers. See the [service quickstart](Quickstart.md) for an implementation, REST hosting, and a typed client call.
@@ -96,6 +96,8 @@ Message type names may be simple identifiers or dot-qualified names that resolve
 ## Import namespaces and types
 
 Use C# `using` directives to import a namespace, define an alias, or import static members. Keep their terminating semicolons. Place them before the first declaration. Directives before `namespace` go at file scope. Directives after it go inside that namespace in the generated C#. Each directive applies to its own `.codecontract` file. Project-wide imports can still be declared with `global using` in C#.
+
+The generator imports `System` at file scope, so types such as `DateTime` are available by default. An explicit file-scope import of `System` is emitted once.
 
 ```codecontract
 using System;
@@ -160,13 +162,13 @@ description: Selects and pages matching survey templates.
 data GetSurveyTemplatesRequest
 
 description: The number of matching records to skip.
-int Offset = 0;
+int Offset;
 
 description: The maximum number of matching records to return.
 required int PageSize = 50;
 
 description: Matches part of the template name. An empty string matches all names.
-optional Search = '';
+optional Search;
 
 description: Limits results to one lifecycle status when specified.
 optional SurveyStatus Status = SurveyStatus.Unspecified;
@@ -177,41 +179,62 @@ data GetSurveyTemplatesResponse : BaseServiceResponse { }
 
 Write a property as `Name;` or `Name = expression;` to use the default type, `string`. Put an explicit C# type before the name for other types, as in `int Offset = 0;`. Data property types support C# forms such as generic types, nullable types, and qualified names including `global::`. Use C# expressions for initializers and a C# type for an optional base class after `:`. End every property with a semicolon. The generator adds `[DataContract]` to the class and `[DataMember]` with the appropriate `IsRequired` setting to each property unless you supply those attributes explicitly.
 
-A property whose type is another `data` class in the project gets a fresh instance when you omit its initializer. The referenced class can appear later in the file or in another `.codecontract` file. Use a `using` directive or a qualified name for a type in another namespace. To start with no instance, set the property explicitly to `null`.
+Without an initializer, a property whose type is another `data` class in the project gets a fresh instance. The referenced class can appear later in the file or in another `.codecontract` file. Use a `using` directive or a qualified name for a type in another namespace. A property annotated with `?` starts at `null`. You can also specify `= null` explicitly.
 
 ```codecontract
 data CustomerInformation
 {
     AddressInformation Address;
-    optional AddressInformation BillingAddress = null;
+    optional AddressInformation? BillingAddress;
 }
 
 data AddressInformation
 {
-    Street = '';
-    Street2 = '';
+    Street;
+    Street2;
 }
 ```
 
-For recursive data classes, set a property in each construction cycle explicitly to `null`. The compiler reports `CODESVC002` on an implicit default that would create a construction cycle.
+For recursive data classes, break each construction cycle with a property initialized to `null`, either by annotating it with `?` or by specifying `= null`. The compiler reports `CODESVC002` on an implicit default that would create a construction cycle.
 
-Use `T[]` on a data property to generate a `List<T>`. Each object gets its own empty list by default. Use `= null` to leave the property without a list, or provide a C# collection expression to seed it. Repeating the brackets, as in `T[][]`, produces a list of lists. Ranked types such as `T[,]` retain their C# array type.
+Use `T[]` on a data property to generate a `List<T>`. Each object gets its own empty list by default. Use `T[]?` or `= null` to start without a list, or provide a C# collection expression to seed it. An element annotation such as `string?[]` allows null elements and still starts with an empty list. Repeating the brackets, as in `T[][]`, produces a list of lists. Ranked types such as `T[,]` retain their C# array type.
 
 ```codecontract
 data CustomerResponse : BaseServiceResponse
 {
     CustomerInformation[] Customers;
-    optional CustomerInformation[]? ArchivedCustomers = null;
+    optional CustomerInformation[]? ArchivedCustomers;
 }
 ```
 
-Use `''` as the entire initializer for an empty string or GUID. For example, `Search = '';` initializes to `string.Empty` and `Guid CustomerId = '';` initializes to `Guid.Empty`. The shorthand also works with qualified names such as `System.Guid` and nullable spellings such as `Guid?`. For nullable properties, `''` still initializes an empty value. Use `null` to initialize a null value.
+With no explicit initializer, an inferred or declared `string` starts at `string.Empty`, a GUID starts at `Guid.Empty`, and numeric properties start at zero of their declared type. A property annotated with `?` starts at `null`. This applies to strings, GUIDs, numeric types, and reference types such as lists and nested data classes.
+
+An explicit initializer takes precedence. Use `''` as the entire initializer to request an empty string or GUID, including for nullable properties such as `Guid? CustomerId = '';`. Use `= null` when you want to specify a null initializer directly.
 
 Use `Guid`, `guid`, `uid`, or `id` as the property type for a `System.Guid`. The aliases work in nullable and collection types too, as in `id? CustomerId = null;` and `uid[] CustomerIds = [];`. Escape or qualify a user-defined type with the same name, as in `@id` or `MyNamespace.id`.
+
+Use `bool`, `boolean`, or `bit` for a Boolean property and `DateTime` or `datetime` for a date and time property. The aliases also work in nullable and collection types. For example, `boolean Enabled;` generates a `bool`, `bit[] Flags;` generates a `List<bool>`, and `optional datetime? EndsAt = null;` generates a nullable `DateTime`. Escape or qualify a custom type whose name matches an alias, as in `@bit` or `MyNamespace.datetime`.
 
 Properties are required by default. Write `required` to make that explicit, or prefix a property with `optional` to allow older messages to omit it. These modifiers control serialized member presence. For custom serialization metadata such as a wire name, write an explicit `[DataMember(...)]` in place of the modifier.
 
 Initializers set values on normal construction. A reference property can start at `null`, and the generator preserves its declared type. Add `?` explicitly to tell C# nullable reference analysis that a reference can be null. Use a nullable value type, such as `int?`, to store null in a value property. The deserializer determines how omitted members are populated.
+
+Use `min`, `max`, `MinValue`, or `MaxValue` as the whole initializer to select a standard type's lower or upper bound. These spellings are case-insensitive. They work with bounded numeric and date and time types, as well as `char`, using the usual C# type names, qualified framework names, or the DSL `datetime` alias. On a nullable property the bound comes from the underlying type. You can still write an explicit initializer such as `DateTime.MaxValue`.
+
+```codecontract
+description: Defines the start, end, and lower limit for a schedule.
+data ScheduleLimits
+{
+    description: The earliest supported start date.
+    datetime StartDate = min;
+
+    description: The latest supported end date.
+    datetime EndDate = MaxValue;
+
+    description: The smallest supported decimal amount.
+    decimal Amount = minvalue;
+}
+```
 
 If a C# type is named `optional` or `required`, escape the name as `@optional` or `@required` when using it as a property type.
 
@@ -247,7 +270,7 @@ From the repository root on Windows, run the editor installer and reopen the edi
 
 Visual Studio and VS Code include support for TextMate grammars. The installer adds the `.codecontract` grammar and snippets to both editors, plus a theme mapping for Visual Studio. In VS Code it registers the files through a syntax-and-snippets package. This setup uses the editors' built-in support and needs no separate TextMate installation or runtime. CLI builds work independently of the editor setup.
 
-In a `.codecontract` file, use the editor's completion list (`Ctrl+Space` with standard shortcuts) for snippets such as `using`, `using-alias`, `using-static`, `data`, `enum`, `property`, `property-typed`, `property-data`, `property-list`, `property-guid`, `property-enum`, `optional`, `required`, and `response`. These completions insert DSL syntax with editable placeholders.
+In a `.codecontract` file, use the editor's completion list (`Ctrl+Space` with standard shortcuts) for snippets such as `using`, `using-alias`, `using-static`, `data`, `enum`, `property`, `property-typed`, `property-data`, `property-list`, `property-guid`, `property-bool`, `property-datetime`, `property-bound`, `property-enum`, `optional`, `required`, and `response`. These completions insert DSL syntax with editable placeholders.
 
 Enter enum member names manually in `.codecontract` files. Typing `=` or `SurveyStatus.` does not open a list of enum members in the DSL. Normal C# IntelliSense can list the members of the generated enum when you use it in a `.cs` file.
 

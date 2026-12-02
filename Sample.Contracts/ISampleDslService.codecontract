@@ -24,16 +24,16 @@ description: Selects a page from the sample customer list.
 data SampleCustomerSearchCriteria
 {
 	description: The number of matching customers to skip.
-	int Offset = 0;
+	int Offset;
 
 	description: The maximum number of customers to return.
 	required int PageSize = 50;
 
 	description: Matches part of a customer name. An empty string matches all names.
-	optional Search = '';
+	optional Search;
 
 	description: Limits the results to a customer. An empty GUID searches all customers.
-	optional id CustomerId = '';
+	optional id CustomerId;
 
 	description: Controls the order of matching customers.
 	SampleCustomerSortOrder SortOrder = NameAscending;

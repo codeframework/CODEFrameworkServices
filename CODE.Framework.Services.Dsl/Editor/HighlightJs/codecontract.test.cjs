@@ -156,6 +156,20 @@ test("highlights every GUID alias as a property type", () => {
   assert.match(html, /<span class="hljs-property">id<\/span> = /);
 });
 
+test("highlights Boolean and DateTime aliases in data properties", () => {
+  const html = highlight("data Schedule\n{\n  boolean Enabled;\n  bit[] Flags;\n  optional datetime? EndsAt = null;\n}");
+  assert.match(html, /<span class="hljs-type">boolean<\/span> <span class="hljs-property">Enabled<\/span>/);
+  assert.match(html, /<span class="hljs-type">bit\[\]<\/span> <span class="hljs-property">Flags<\/span>/);
+  assert.match(html, /<span class="hljs-type">datetime\?<\/span> <span class="hljs-property">EndsAt<\/span>/);
+});
+
+test("highlights bare bounds in data property initializers", () => {
+  const html = highlight("data Limits\n{\n  datetime StartDate = min;\n  datetime EndDate = MaXvAlUe;\n  int Count = int.MaxValue;\n}");
+  assert.match(html, /<span class="hljs-literal">min<\/span>/);
+  assert.match(html, /<span class="hljs-literal">MaXvAlUe<\/span>/);
+  assert.doesNotMatch(html, /<span class="hljs-literal">MaxValue<\/span>/);
+});
+
 test("highlights enum declarations, member values, and their boundary with data classes", () => {
   const html = highlight([
     "data Request",

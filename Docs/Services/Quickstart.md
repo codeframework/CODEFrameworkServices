@@ -34,13 +34,13 @@ data GetItemRequest
 
 description: The catalog SKU to match exactly.
 [RestUrlParameter]
-Sku = '';
+Sku;
 
 description: Returns the catalog item's display name.
 data GetItemResponse : BaseServiceResponse
 
 description: The display name when an item was found.
-DisplayName = '';
+DisplayName;
 ```
 
 Create `Sample.Services.Implementation/CatalogService.cs`.

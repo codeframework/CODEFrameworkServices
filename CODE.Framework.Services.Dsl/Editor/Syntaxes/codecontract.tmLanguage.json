@@ -81,6 +81,10 @@
           "match": "\\b(?:optional|required)\\b"
         },
         {
+          "match": "=[ \\t]*((?i:(?:min|max)(?:value)?))(?=[ \\t]*;)",
+          "captures": { "1": { "name": "constant.language.codecontract" } }
+        },
+        {
           "begin": "=",
           "end": ";",
           "patterns": [

@@ -1,3 +1,4 @@
+using System.Data.SqlTypes;
 using System.Reflection;
 using System.Runtime.Serialization;
 using System.ServiceModel;
@@ -524,6 +525,33 @@ public class ContractGeneratorTests
         Assert.Equal(message, diagnostic.GetMessage());
     }
 
+    [Theory]
+    [InlineData("", "using System;")]
+    [InlineData("using System;", "using System;")]
+    [InlineData("using global::System;", "using global::System;")]
+    public void ImportsSystemOnceAtFileScope(string explicitUsing, string expectedUsing)
+    {
+        var input = new ContractText("Schedule.codecontract", $$"""
+            {{explicitUsing}}
+
+            description: Defines a schedule entry.
+            data Schedule
+            {
+                description: The time when the schedule starts.
+                DateTime StartsAt = DateTime.MinValue;
+            }
+            """);
+
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
+        Assert.Empty(diagnostics);
+        Assert.DoesNotContain(generated.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error || diagnostic.Id == "CS0105");
+
+        var source = Assert.Single(generated.SyntaxTrees, tree => tree.GetText().ToString().Contains("class Schedule"));
+        var document = source.GetCompilationUnitRoot();
+        var import = Assert.Single(document.Usings, directive => directive.Name?.ToString() is "System" or "global::System");
+        Assert.Equal(expectedUsing, import.ToString());
+    }
+
     [Fact]
     public void EmitsUsingDirectivesInTheirCSharpScopesAndResolvesImportedDataDefaults()
     {
@@ -681,6 +709,70 @@ public class ContractGeneratorTests
     }
 
     [Fact]
+    public void ResolvesBooleanAndDateTimeAliasesInPropertyTypes()
+    {
+        var input = new ContractText("ScheduleOptions.codecontract", """
+            description: Controls the schedule.
+            data ScheduleOptions
+            {
+                description: Enables the schedule.
+                boolean Enabled;
+
+                description: Controls whether to save a copy.
+                bit KeepCopy = true;
+
+                description: Overrides the schedule's enabled state.
+                optional boolean? EnabledOverride = null;
+
+                description: Records the start time.
+                datetime StartsAt = DateTime.MinValue;
+
+                description: Records the end time when available.
+                optional datetime? EndsAt = null;
+
+                description: Stores the selected flags.
+                bit[] Flags;
+
+                description: Stores the previous start times.
+                global::System.Collections.Generic.List<datetime> PreviousStarts = [];
+
+                description: Preserves the custom flag type.
+                @bit CustomFlag;
+
+                description: Preserves the custom time type.
+                CustomTypes.datetime CustomTime;
+            }
+            """);
+        var compilation = CreateCompilation($$"""
+            namespace {{SurveyNamespace}};
+            public class bit { }
+            public class CustomTypes
+            {
+                public class datetime { }
+            }
+            """);
+
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics);
+        Assert.Empty(diagnostics);
+        using var stream = new MemoryStream();
+        var result = generated.Emit(stream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var assembly = Assembly.Load(stream.ToArray());
+        var options = assembly.GetType($"{SurveyNamespace}.ScheduleOptions");
+        var instance = Activator.CreateInstance(options);
+        Assert.Equal(false, options.GetProperty("Enabled").GetValue(instance));
+        Assert.Equal(true, options.GetProperty("KeepCopy").GetValue(instance));
+        Assert.Equal(typeof(bool?), options.GetProperty("EnabledOverride").PropertyType);
+        Assert.Equal(DateTime.MinValue, options.GetProperty("StartsAt").GetValue(instance));
+        Assert.Equal(typeof(DateTime?), options.GetProperty("EndsAt").PropertyType);
+        Assert.Equal(typeof(List<bool>), options.GetProperty("Flags").PropertyType);
+        Assert.Equal(typeof(List<DateTime>), options.GetProperty("PreviousStarts").PropertyType);
+        Assert.Equal(assembly.GetType($"{SurveyNamespace}.bit"), options.GetProperty("CustomFlag").PropertyType);
+        Assert.Equal(assembly.GetType($"{SurveyNamespace}.CustomTypes+datetime"), options.GetProperty("CustomTime").PropertyType);
+    }
+
+    [Fact]
     public void EndsABraceFreeContractAtTheNextDataDeclaration()
     {
         var input = new ContractText("Search.codecontract", """
@@ -793,7 +885,7 @@ public class ContractGeneratorTests
     }
 
     [Fact]
-    public void ConstructsNestedDataClassesAndPreservesExplicitNulls()
+    public void ConstructsNestedDataClassesAndHonorsNullableAndExplicitDefaults()
     {
         var customer = new ContractText("Customer.codecontract", """
             data CustomerInformation
@@ -807,7 +899,7 @@ public class ContractGeneratorTests
         var address = new ContractText("Address.codecontract", """
             data AddressInformation
             Street = '';
-            CustomerInformation Owner = null;
+            CustomerInformation? Owner;
             """);
         var shipping = new ContractText("Delivery.codecontract", "namespace Postal\ndata DeliveryInstructions { }");
         CreateDriver(customer, SurveyNamespace, address, shipping).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
@@ -823,13 +915,126 @@ public class ContractGeneratorTests
         Assert.NotNull(defaultAddress);
         Assert.Equal(string.Empty, defaultAddress.GetType().GetProperty("Street").GetValue(defaultAddress));
         Assert.Null(defaultAddress.GetType().GetProperty("Owner").GetValue(defaultAddress));
-        Assert.NotSame(defaultAddress, customerType.GetProperty("BackupAddress").GetValue(instance));
+        Assert.Null(customerType.GetProperty("BackupAddress").GetValue(instance));
         Assert.NotSame(defaultAddress, customerType.GetProperty("Address").GetValue(Activator.CreateInstance(customerType)));
         Assert.Null(customerType.GetProperty("BillingAddress").GetValue(instance));
         Assert.Empty(Assert.IsAssignableFrom<System.Collections.IEnumerable>(customerType.GetProperty("PreviousAddresses").GetValue(instance)));
         var customAddress = customerType.GetProperty("CustomAddress").GetValue(instance);
         Assert.Equal("Provided", customAddress.GetType().GetProperty("Street").GetValue(customAddress));
         Assert.IsType(assembly.GetType("Postal.DeliveryInstructions"), customerType.GetProperty("Instructions").GetValue(instance));
+    }
+
+    [Theory]
+    [InlineData("Name;", "string.Empty")]
+    [InlineData("string Name;", "string.Empty")]
+    [InlineData("global::System.String Name;", "string.Empty")]
+    [InlineData("id Name;", "global::System.Guid.Empty")]
+    [InlineData("guid Name;", "global::System.Guid.Empty")]
+    [InlineData("System.Guid Name;", "global::System.Guid.Empty")]
+    [InlineData("sbyte Name;", "0")]
+    [InlineData("byte Name;", "0")]
+    [InlineData("short Name;", "0")]
+    [InlineData("ushort Name;", "0")]
+    [InlineData("int Name;", "0")]
+    [InlineData("uint Name;", "0")]
+    [InlineData("long Name;", "0")]
+    [InlineData("ulong Name;", "0")]
+    [InlineData("nint Name;", "0")]
+    [InlineData("nuint Name;", "0")]
+    [InlineData("float Name;", "0f")]
+    [InlineData("double Name;", "0d")]
+    [InlineData("decimal Name;", "0m")]
+    [InlineData("global::System.Decimal Name;", "0m")]
+    [InlineData("global::System.Half Name;", "default")]
+    [InlineData("string? Name;", "null")]
+    [InlineData("id? Name;", "null")]
+    [InlineData("int? Name;", "null")]
+    [InlineData("datetime? Name;", "null")]
+    [InlineData("int[]? Name;", "null")]
+    [InlineData("string?[] Name;", "[]")]
+    [InlineData("string? Name = '';", "string.Empty")]
+    [InlineData("id? Name = '';", "global::System.Guid.Empty")]
+    [InlineData("int? Name = 42;", "42")]
+    [InlineData("int[]? Name = [];", "[]")]
+    public void EmitsImpliedDefaultsAndPreservesExplicitValues(string declaration, string expectedInitializer)
+    {
+        var input = new ContractText("Defaults.codecontract", $"data Request {{ {declaration} }}");
+        var result = CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics).GetRunResult();
+
+        Assert.Empty(diagnostics);
+        Assert.DoesNotContain(generated.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        var tree = Assert.Single(result.GeneratedTrees);
+        Assert.Contains($"Name {{ get; set; }} = {expectedInitializer};", tree.GetText().ToString());
+    }
+
+    [Theory]
+    [InlineData("int Name = MaxValue;", "int.MaxValue")]
+    [InlineData("decimal Name = min;", "decimal.MinValue")]
+    [InlineData("double Name = minvalue;", "double.MinValue")]
+    [InlineData("float Name = mAx;", "float.MaxValue")]
+    [InlineData("ulong Name = MAX;", "ulong.MaxValue")]
+    [InlineData("nint Name = Min;", "nint.MinValue")]
+    [InlineData("char Name = max;", "char.MaxValue")]
+    [InlineData("datetime Name = min;", "global::System.DateTime.MinValue")]
+    [InlineData("datetime Name = MaxValue;", "global::System.DateTime.MaxValue")]
+    [InlineData("DateTime Name = DateTime.MaxValue;", "DateTime.MaxValue")]
+    [InlineData("DateTimeOffset Name = MAXVALUE;", "DateTimeOffset.MaxValue")]
+    [InlineData("DateOnly Name = max;", "DateOnly.MaxValue")]
+    [InlineData("TimeOnly Name = min;", "TimeOnly.MinValue")]
+    [InlineData("TimeSpan Name = min;", "TimeSpan.MinValue")]
+    [InlineData("global::System.Int128 Name = max;", "global::System.Int128.MaxValue")]
+    [InlineData("System.Half Name = max;", "System.Half.MaxValue")]
+    [InlineData("System.Runtime.InteropServices.NFloat Name = max;", "System.Runtime.InteropServices.NFloat.MaxValue")]
+    [InlineData("System.Data.SqlTypes.SqlDecimal Name = max;", "System.Data.SqlTypes.SqlDecimal.MaxValue")]
+    [InlineData("int? Name = (/* lower bound */ MIN);", "(/* lower bound */ int.MinValue)")]
+    [InlineData("int Name = int.MaxValue - 1;", "int.MaxValue - 1")]
+    public void ConvertsBoundsOnStandardDataPropertyTypes(string declaration, string expectedInitializer)
+    {
+        var input = new ContractText("Limits.codecontract", $"data Limits {{ {declaration} }}");
+        var compilation = CreateCompilation().AddReferences(MetadataReference.CreateFromFile(typeof(SqlDecimal).Assembly.Location));
+        var result = CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics).GetRunResult();
+
+        Assert.Empty(diagnostics);
+        Assert.DoesNotContain(generated.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        Assert.Contains($"Name {{ get; set; }} = {expectedInitializer};", Assert.Single(result.GeneratedTrees).GetText().ToString());
+    }
+
+    [Fact]
+    public void KeepsExistingIdentifierInitializersThatUseBoundNames()
+    {
+        var input = new ContractText("Limits.codecontract", """
+            description: Describes the supported modes.
+            enum Mode { MaxValue }
+
+            description: Configures the limits.
+            data Limits : Defaults
+            {
+                description: Identifies the mode.
+                Mode Setting = MaxValue;
+
+                description: Selects the inherited label.
+                Label = min;
+
+                description: Selects the inherited count.
+                int Count = @MaxValue;
+            }
+            """);
+        var compilation = CreateCompilation($$"""
+            namespace {{SurveyNamespace}};
+            public class Defaults
+            {
+                protected const string min = "Minimum";
+                protected const int MaxValue = 10;
+            }
+            """);
+        var result = CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics).GetRunResult();
+
+        Assert.Empty(diagnostics);
+        Assert.DoesNotContain(generated.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        var source = Assert.Single(result.GeneratedTrees).GetText().ToString();
+        Assert.Contains("Setting { get; set; } = Mode.MaxValue;", source);
+        Assert.Contains("Label { get; set; } = min;", source);
+        Assert.Contains("Count { get; set; } = @MaxValue;", source);
     }
 
     [Theory]

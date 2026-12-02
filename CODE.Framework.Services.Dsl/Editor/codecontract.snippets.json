@@ -76,8 +76,8 @@
   },
   "String property": {
     "prefix": "property",
-    "body": "${1:Name} = ${2:''};",
-    "description": "Declare a string property with an omitted type."
+    "body": "${1:Name};",
+    "description": "Declare a string property that starts empty."
   },
   "Enum": {
     "prefix": "enum",
@@ -91,13 +91,28 @@
   },
   "Typed property": {
     "prefix": "property-typed",
-    "body": "${1:int} ${2:Count} = ${3:0};",
+    "body": "${1:int} ${2:Count};",
     "description": "Declare a data property with an explicit C# type."
   },
   "GUID property": {
     "prefix": "property-guid",
-    "body": "${1:Guid} ${2:Id} = '';",
-    "description": "Declare a GUID property using Guid, guid, uid, or id."
+    "body": "${1:id} ${2:Id};",
+    "description": "Declare a GUID property that starts at Guid.Empty."
+  },
+  "Boolean property": {
+    "prefix": "property-bool",
+    "body": "${1:bool} ${2:Enabled};",
+    "description": "Declare a Boolean property using bool, boolean, or bit."
+  },
+  "DateTime property": {
+    "prefix": "property-datetime",
+    "body": "${1:datetime} ${2:CreatedAt};",
+    "description": "Declare a date and time property using DateTime or datetime."
+  },
+  "Bounded property": {
+    "prefix": "property-bound",
+    "body": "${1:int} ${2:Limit} = ${3:max};",
+    "description": "Initialize a numeric or date and time property to its min or max."
   },
   "Nested data property": {
     "prefix": "property-data",
@@ -106,7 +121,7 @@
   },
   "Null nested data property": {
     "prefix": "property-data-null",
-    "body": "${1:AddressInformation} ${2:BillingAddress} = null;",
+    "body": "${1:AddressInformation}? ${2:BillingAddress};",
     "description": "Declare a nested data property that starts without an instance."
   },
   "List property": {
@@ -116,12 +131,12 @@
   },
   "Required property": {
     "prefix": "required",
-    "body": "required ${1:Name} = ${2:''};",
+    "body": "required ${1:Name};",
     "description": "Declare a string that must be present in serialized messages."
   },
   "Optional property": {
     "prefix": "optional",
-    "body": "optional ${1:Search} = ${2:''};",
+    "body": "optional ${1:Search};",
     "description": "Declare a string that older serialized messages may omit."
   },
   "Summary": {
