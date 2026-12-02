@@ -168,6 +168,71 @@ test("highlights Boolean and DateTime aliases in data properties", () => {
   assert.match(html, /<span class="hljs-type">datetime\?<\/span> <span class="hljs-property">EndsAt<\/span>/);
 });
 
+test("highlights named inline request types, property documentation, and comma-separated members", () => {
+  const source = [
+    "contract ISurveys {",
+    "  GetSurvey(",
+    "    summary: Identifies a survey.",
+    "    [DataContract]",
+    "    SurveySelection : BaseRequest {",
+    "      description: The **survey** to load.",
+    "      inline id SurveyId, optional id VersionId,",
+    '      string[] Tags = ["one", "two"],',
+    "      optional Search",
+    "    });",
+    "    Lookup({ optional Name });",
+    "    Fetch();",
+    "}",
+  ].join("\n");
+  const html = highlight(source);
+  assert.match(html, /<span class="hljs-title class_">SurveySelection<\/span> : <span class="hljs-type">BaseRequest<\/span>/);
+  assert.match(html, /<span class="hljs-attr">description<\/span>: The <span class="hljs-strong">\*\*survey\*\*<\/span>/);
+  for (const name of ["SurveyId", "VersionId", "Tags", "Search", "Name"]) {
+    assert.ok(html.includes('<span class="hljs-property">' + name + "</span>"));
+  }
+  assert.match(html, /<span class="hljs-title function_">Fetch<\/span>\(\)/);
+});
+
+test("highlights inline responses before operations and keeps their request properties separate", () => {
+  const source = [
+    "contract ICustomers {",
+    "  { id CustomerId, FirstName, LastName } GetCustomer({ inline id RequestId });",
+    "  (",
+    "    description: A customer record.",
+    "    [DataContract]",
+    "    CustomerResult : BaseResponse {",
+    "      description: The display name.",
+    "      DisplayName",
+    "    }",
+    "  ) Lookup({ Name });",
+    "  Fetch();",
+    "}",
+  ].join("\n");
+  const html = highlight(source);
+  for (const name of ["CustomerId", "FirstName", "LastName", "RequestId", "DisplayName", "Name"]) {
+    assert.ok(html.includes('<span class="hljs-property">' + name + "</span>"), name);
+  }
+  assert.match(html, /<span class="hljs-title class_">CustomerResult<\/span> : <span class="hljs-type">BaseResponse<\/span>/);
+  for (const name of ["GetCustomer", "Lookup", "Fetch"]) {
+    assert.ok(html.includes('<span class="hljs-title function_">' + name + "</span>"), name);
+  }
+  assert.match(highlight("contract ICustomers\n{ Name } GetCustomer();"), /<span class="hljs-property">Name<\/span>/);
+});
+
+test("highlights base types after both inline message bodies", () => {
+  const html = highlight("contract ICustomers\n{ Name } : BaseResponse GetCustomer({ inline id Id } : BaseRequest);");
+  assert.match(html, /<span class="hljs-property">Name<\/span> } : <span class="hljs-type">BaseResponse<\/span> <span class="hljs-title function_">GetCustomer<\/span>/);
+  assert.match(html, /<span class="hljs-property">Id<\/span> } : <span class="hljs-type">BaseRequest<\/span>\)/);
+});
+
+test("highlights version modifiers with standalone and inline properties", () => {
+  const html = highlight("data GetSurveyRequest { v1.0.1 named id VersionId; v1.2.3 Search; }\ncontract ISurveys { { v2.0.0 Name } GetSurvey({ named v1.0.1 id RevisionId }); }");
+  assert.equal((html.match(/<span class="hljs-keyword">v1\.0\.1<\/span>/g) ?? []).length, 2);
+  assert.match(html, /<span class="hljs-keyword">v1\.2\.3<\/span> <span class="hljs-property">Search<\/span>/);
+  assert.match(html, /<span class="hljs-keyword">v2\.0\.0<\/span> <span class="hljs-property">Name<\/span>/);
+  assert.match(html, /<span class="hljs-type">id<\/span> <span class="hljs-property">VersionId<\/span>/);
+});
+
 test("highlights REST URL modifiers and inline positions", () => {
   const html = highlight("data Request\n{\n  optional named int Offset;\n  named optional Query;\n  inline Search;\n  inline(1) required SurveyStatus Status;\n  named;\n}");
   assert.match(html, /hljs-keyword">optional<\/span> <span class="hljs-keyword">named<\/span> <span class="hljs-type">int<\/span>/);

@@ -347,6 +347,15 @@ public class ComponentsJsonConverter : JsonConverter<Dictionary<string, OpenApiS
                 writer.WriteEndObject();
             }
         }
+        else if (description != null && propertyInfo.IsDefined(typeof(AddedInVersionAttribute)))
+        {
+            writer.WriteString("description", description);
+            writer.WriteStartArray("allOf");
+            writer.WriteStartObject();
+            OpenApiHelper.WriteSchemaReference(propertyType, writer);
+            writer.WriteEndObject();
+            writer.WriteEndArray();
+        }
         else
             OpenApiHelper.WriteSchemaReference(propertyType, writer);
     }
@@ -820,6 +829,7 @@ public static class OpenApiHelper
                     obsoleteReason2 = obsoleteAttribute.Message.Trim();
             }
 
+            description = AppendPropertyVersion(property, description);
             schema.Properties.Add(property.Name, new OpenApiPropertyDefinition(property.PropertyType, property, description, obsolete2, obsoleteReason2));
         }
 
@@ -865,7 +875,7 @@ public static class OpenApiHelper
 
             foreach (var parameterProperty in parameterProperties)
             {
-                var description = GetDescription(parameterProperty, xmlDocumentationFiles);
+                var description = AppendPropertyVersion(parameterProperty, GetDescription(parameterProperty, xmlDocumentationFiles));
 
                 var restUrlParameterAttribute = parameterProperty.GetCustomAttributeEx<RestUrlParameterAttribute>();
                 if (restUrlParameterAttribute == null && isGet) restUrlParameterAttribute = new RestUrlParameterAttribute(); // Getting the defaults
@@ -1001,6 +1011,15 @@ public static class OpenApiHelper
         }
 
         return string.Empty;
+    }
+
+    private static string AppendPropertyVersion(PropertyInfo property, string description)
+    {
+        var version = property.GetCustomAttribute<AddedInVersionAttribute>()?.Version;
+        if (string.IsNullOrWhiteSpace(version)) return description;
+
+        var note = $"Added in v{version}.";
+        return string.IsNullOrEmpty(description) ? note : description + "\n\n" + note;
     }
 
     public static string GetDescription(PropertyInfo property, Dictionary<Assembly, XmlCodeDocumentationFile> xmlDocumentationFiles)

@@ -2,9 +2,12 @@ using System.Data.SqlTypes;
 using System.Reflection;
 using System.Runtime.Serialization;
 using System.ServiceModel;
+using System.Text.Json;
 using System.Xml.Linq;
 using CODE.Framework.Services.Contracts;
 using CODE.Framework.Services.Dsl;
+using CODE.Framework.Services.Server.AspNetCore;
+using CODE.Framework.Services.Server.AspNetCore.Configuration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -76,6 +79,104 @@ public class ContractGeneratorTests
         var xml = XDocument.Load(documentationStream);
         var documentedPing = Assert.Single(xml.Descendants("member"), member => member.Attribute("name").Value.Contains(".Ping("));
         Assert.Equal(description, documentedPing.Element("description").Value);
+    }
+
+    [Fact]
+    public void PublishesVersionedMembersAsOptionalWithXmlAndOpenApiDocumentation()
+    {
+        var input = new ContractText("SurveyVersion.codecontract", """
+            contract ISurveyVersions
+            {
+                { v2.0.0 SurveyDetails Details } GetSurvey(GetSurveyRequest);
+                { v1.0.1 Name } GetRevision({ named v1.0.1 id RevisionId });
+            }
+
+            data GetSurveyRequest
+            {
+                inline id SurveyId;
+                description: Selects the survey revision.
+                v1.0.1 named id VersionId;
+            }
+
+            data SurveyDetails { Name; }
+            """);
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
+        Assert.Empty(diagnostics);
+        using var assemblyStream = new MemoryStream();
+        using var documentationStream = new MemoryStream();
+        var result = generated.Emit(assemblyStream, xmlDocumentationStream: documentationStream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var assembly = Assembly.Load(assemblyStream.ToArray());
+        var contract = assembly.GetType(SurveyNamespace + ".ISurveyVersions", throwOnError: true);
+        var method = contract.GetMethod("GetSurvey");
+        var request = Assert.Single(method.GetParameters()).ParameterType;
+        var response = Assert.Single(method.ReturnType.GetGenericArguments());
+        var version = request.GetProperty("VersionId");
+        Assert.Equal(typeof(Guid), version.PropertyType);
+        Assert.Equal(Guid.Empty, version.GetValue(Activator.CreateInstance(request)));
+        Assert.Equal("1.0.1", version.GetCustomAttribute<AddedInVersionAttribute>().Version);
+        Assert.False(version.GetCustomAttribute<DataMemberAttribute>().IsRequired);
+        Assert.True(request.GetProperty("SurveyId").GetCustomAttribute<DataMemberAttribute>().IsRequired);
+        Assert.Equal("Selects the survey revision.", version.GetCustomAttribute<DescriptionAttribute>().Description);
+
+        var revision = contract.GetMethod("GetRevision");
+        var revisionId = Assert.Single(revision.GetParameters()).ParameterType.GetProperty("RevisionId");
+        var revisionName = Assert.Single(revision.ReturnType.GetGenericArguments()).GetProperty("Name");
+        Assert.False(revisionId.GetCustomAttribute<DataMemberAttribute>().IsRequired);
+        Assert.False(revisionName.GetCustomAttribute<DataMemberAttribute>().IsRequired);
+        Assert.Equal("1.0.1", revisionId.GetCustomAttribute<AddedInVersionAttribute>().Version);
+        Assert.Equal("1.0.1", revisionName.GetCustomAttribute<AddedInVersionAttribute>().Version);
+
+        documentationStream.Position = 0;
+        var xml = XDocument.Load(documentationStream);
+        var documentedVersion = Assert.Single(xml.Descendants("member"), member => member.Attribute("name").Value.EndsWith(".GetSurveyRequest.VersionId", StringComparison.Ordinal));
+        Assert.Contains("Added in v1.0.1.", documentedVersion.Element("summary").Value);
+        Assert.Contains("Selects the survey revision.", documentedVersion.Element("summary").Value);
+        Assert.Equal("Selects the survey revision.", documentedVersion.Element("description").Value);
+
+        var path = new OpenApiPathInfo("/surveys", "get", method: method) { ReturnType = response };
+        OpenApiHelper.ExtractOpenApiParameters(method, path, [], isGet: true);
+
+        var api = new OpenApiInformation();
+        api.Paths["get::/surveys"] = path;
+        OpenApiHelper.AddTypeToComponents(api, request, false, string.Empty, [], JsonFormatModes.CamelCase);
+        OpenApiHelper.AddTypeToComponents(api, response, false, string.Empty, [], JsonFormatModes.CamelCase);
+        var json = JsonSerializer.SerializeToElement(api, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+        var parameters = json.GetProperty("paths").GetProperty("/surveys/{SurveyId}").GetProperty("get").GetProperty("parameters");
+        var parameter = Assert.Single(parameters.EnumerateArray(), item => item.GetProperty("in").GetString() == "query");
+        Assert.False(parameter.GetProperty("required").GetBoolean());
+        Assert.Equal("Selects the survey revision.\n\nAdded in v1.0.1.", parameter.GetProperty("description").GetString());
+
+        var schemas = json.GetProperty("components").GetProperty("schemas");
+        var versionSchema = schemas.GetProperty(request.FullName).GetProperty("properties").GetProperty("versionId");
+        Assert.Equal("Selects the survey revision.\n\nAdded in v1.0.1.", versionSchema.GetProperty("description").GetString());
+        var detailsSchema = schemas.GetProperty(response.FullName).GetProperty("properties").GetProperty("details");
+        Assert.Equal("Added in v2.0.0.", detailsSchema.GetProperty("description").GetString());
+        var reference = Assert.Single(detailsSchema.GetProperty("allOf").EnumerateArray());
+        Assert.Equal("#/components/schemas/" + SurveyNamespace + ".SurveyDetails", reference.GetProperty("$ref").GetString());
+    }
+
+    [Theory]
+    [InlineData("v1.0 id VersionId;", "vMAJOR.MINOR.PATCH")]
+    [InlineData("v1.0.1.2 id VersionId;", "vMAJOR.MINOR.PATCH")]
+    [InlineData("v1.0.1id VersionId;", "vMAJOR.MINOR.PATCH")]
+    [InlineData("v1.0.1 required id VersionId;", "only one requiredness modifier")]
+    [InlineData("optional v1.0.1 id VersionId;", "only one requiredness modifier")]
+    [InlineData("v1.0.1 v2.0.0 id VersionId;", "only one requiredness modifier")]
+    [InlineData("inline v1.0.1 id VersionId;", "Inline URL parameters cannot be optional")]
+    [InlineData("v1.0.1 inline id VersionId;", "Inline URL parameters cannot be optional")]
+    [InlineData("[DataMember(IsRequired = true)] v1.0.1 id VersionId;", "explicit DataMember")]
+    [InlineData("[RestUrlParameter(Mode = UrlParameterMode.Inline)] v1.0.1 id VersionId;", "Inline URL parameters cannot be optional")]
+    [InlineData("[AddedInVersion(\"2.0.0\")] v1.0.1 id VersionId;", "explicit AddedInVersion")]
+    public void RejectsInvalidVersionModifiers(string member, string expectedMessage)
+    {
+        var input = new ContractText("BadVersion.codecontract", $"data Message {{ {member} }}");
+        var result = CreateDriver(input, SurveyNamespace).RunGenerators(CreateCompilation()).GetRunResult();
+
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("CODESVC001", diagnostic.Id);
+        Assert.Contains(expectedMessage, diagnostic.GetMessage());
     }
 
     [Fact]
@@ -499,6 +600,297 @@ public class ContractGeneratorTests
         var xml = XDocument.Load(documentationStream);
         var offset = Assert.Single(xml.Descendants("member"), member => member.Attribute("name").Value.EndsWith(".Offset", StringComparison.Ordinal));
         Assert.Equal("The number of matches to skip.", offset.Element("description").Value);
+    }
+
+    [Fact]
+    public void GeneratesIdenticalContractsForInlineAndStandaloneRequests()
+    {
+        var inline = new ContractText("Survey.codecontract", """
+            contract ISurveyService
+            {
+                GetSurvey({ inline id SurveyId, optional id VersionId });
+            }
+
+            data GetSurveyResponse : BaseServiceResponse { }
+            """);
+        var standalone = new ContractText("Survey.codecontract", """
+            contract ISurveyService
+            {
+                GetSurvey;
+            }
+
+            data GetSurveyRequest
+            {
+                inline id SurveyId;
+                optional id VersionId;
+            }
+
+            data GetSurveyResponse : BaseServiceResponse { }
+            """);
+        var compilation = CreateCompilation();
+        var inlineResult = CreateDriver(inline, SurveyNamespace).RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics).GetRunResult();
+        var standaloneResult = CreateDriver(standalone, SurveyNamespace).RunGenerators(compilation).GetRunResult();
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(standaloneResult.Diagnostics);
+        Assert.DoesNotContain(generated.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        Assert.Equal(Assert.Single(standaloneResult.GeneratedTrees).GetText().ToString(), Assert.Single(inlineResult.GeneratedTrees).GetText().ToString());
+    }
+
+    [Theory]
+    [InlineData("{", "}")]
+    [InlineData("", "")]
+    public void GeneratesIdenticalContractsForInlineAndStandaloneResponses(string contractOpen, string contractClose)
+    {
+        var inline = new ContractText("Customer.codecontract", $$"""
+            contract ICustomerService
+            {{contractOpen}}
+                { id Id, FirstName, LastName } GetCustomer({ inline id Id });
+            {{contractClose}}
+            """);
+        var standalone = new ContractText("Customer.codecontract", """
+            contract ICustomerService
+            {
+                GetCustomer;
+            }
+
+            data GetCustomerResponse
+            {
+                id Id;
+                FirstName;
+                LastName;
+            }
+
+            data GetCustomerRequest
+            {
+                inline id Id;
+            }
+            """);
+        var compilation = CreateCompilation();
+        var inlineResult = CreateDriver(inline, SurveyNamespace).RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics).GetRunResult();
+        var standaloneResult = CreateDriver(standalone, SurveyNamespace).RunGenerators(compilation).GetRunResult();
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(standaloneResult.Diagnostics);
+        Assert.DoesNotContain(generated.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        Assert.Equal(Assert.Single(standaloneResult.GeneratedTrees).GetText().ToString(), Assert.Single(inlineResult.GeneratedTrees).GetText().ToString());
+    }
+
+    [Theory]
+    [InlineData("{ id Id, FirstName, LastName } : BaseServiceResponse GetCustomer({ inline id Id } : RequestBase<int>);")]
+    [InlineData("CustomerResult { id Id, FirstName, LastName } : BaseServiceResponse GetCustomer(CustomerQuery { inline id Id } : RequestBase<int>);")]
+    [InlineData("({ id Id, FirstName, LastName } : BaseServiceResponse) GetCustomer({ inline id Id } : RequestBase<int>);")]
+    [InlineData(": BaseServiceResponse { id Id, FirstName, LastName } GetCustomer(: RequestBase<int> { inline id Id });")]
+    public void SupportsBaseTypesOnBothInlineMessages(string operation)
+    {
+        var input = new ContractText("Customer.codecontract", $"contract ICustomerService\n{operation}");
+        var compilation = CreateCompilation($"namespace {SurveyNamespace}; public class RequestBase<T> {{ }}");
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics);
+        Assert.Empty(diagnostics);
+        using var stream = new MemoryStream();
+        var result = generated.Emit(stream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var assembly = Assembly.Load(stream.ToArray());
+        var contract = assembly.GetType($"{SurveyNamespace}.ICustomerService", throwOnError: true);
+        var method = contract.GetMethod("GetCustomer");
+        var response = Assert.Single(method.ReturnType.GetGenericArguments());
+        var request = Assert.Single(method.GetParameters()).ParameterType;
+        Assert.Equal(typeof(BaseServiceResponse), response.BaseType);
+        Assert.Equal(assembly.GetType(SurveyNamespace + ".RequestBase`1").MakeGenericType(typeof(int)), request.BaseType);
+        Assert.Equal(UrlParameterMode.Inline, request.GetProperty("Id").GetCustomAttribute<RestUrlParameterAttribute>().Mode);
+    }
+
+    [Fact]
+    public void GeneratesNamedInlineResponseWithClassMetadataAndBaseType()
+    {
+        var input = new ContractText("Customer.codecontract", """
+            contract ICustomerService
+            {
+                description: Finds a customer.
+                get sync (
+                    description: Contains the customer record (including its display name).
+                    [DataContract(Name = "customer")]
+                    CustomerDetails : BaseServiceResponse {
+                        description: The customer identifier.
+                        [DataMember(Name = "customer_id")]
+                        id Id,
+
+                        description: The name shown to users.
+                        DisplayName = "Guest";
+
+                        description: Holds a list of tags.
+                        string[] Tags = ["a", "b"]
+                    }
+                ) Lookup({ inline id Id });
+            }
+            """);
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
+        Assert.Empty(diagnostics);
+        using var stream = new MemoryStream();
+        var result = generated.Emit(stream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var contract = Assembly.Load(stream.ToArray()).GetType($"{SurveyNamespace}.ICustomerService", throwOnError: true);
+        var operation = Assert.Single(contract.GetMethods());
+        var response = operation.ReturnType;
+        var instance = Activator.CreateInstance(response);
+        Assert.Equal("CustomerDetails", response.Name);
+        Assert.Equal(typeof(BaseServiceResponse), response.BaseType);
+        Assert.Equal("customer", response.GetCustomAttribute<DataContractAttribute>().Name);
+        Assert.Equal("Contains the customer record (including its display name).", response.GetCustomAttribute<DescriptionAttribute>().Description);
+        Assert.Equal("Finds a customer.", operation.GetCustomAttribute<DescriptionAttribute>().Description);
+        Assert.Equal(RestMethods.Get, operation.GetCustomAttribute<RestAttribute>().Method);
+        Assert.Equal("customer_id", response.GetProperty("Id").GetCustomAttribute<DataMemberAttribute>().Name);
+        Assert.Equal("Guest", response.GetProperty("DisplayName").GetValue(instance));
+        Assert.Equal(new[] { "a", "b" }, Assert.IsType<List<string>>(response.GetProperty("Tags").GetValue(instance)));
+    }
+
+    [Theory]
+    [InlineData("get { Name } Lookup();", "LookupResponse", "LookupRequest")]
+    [InlineData("get ({ Name }) Lookup();", "LookupResponse", "LookupRequest")]
+    [InlineData("LookupResult { Name } Lookup();", "LookupResult", "LookupRequest")]
+    [InlineData("{ Name } get({ id Id });", "getResponse", "getRequest")]
+    [InlineData("get({ id Id });", "getResponse", "getRequest")]
+    [InlineData("get (\n description: Contains a literal closing parenthesis ).\n { Name }) Lookup();", "LookupResponse", "LookupRequest")]
+    public void DistinguishesVerbKeywordsFromOperationNamesAroundInlineTypes(string operation, string response, string request)
+    {
+        var input = new ContractText("Customer.codecontract", $"contract ICustomerService {{ {operation} }}");
+        var result = CreateDriver(input, SurveyNamespace).RunGenerators(CreateCompilation()).GetRunResult();
+
+        Assert.Empty(result.Diagnostics);
+        Assert.Contains($"Task<{response}> ", Assert.Single(result.GeneratedTrees).GetText().ToString());
+        Assert.Contains($"({request} request)", Assert.Single(result.GeneratedTrees).GetText().ToString());
+    }
+
+    [Theory]
+    [InlineData("Outer.Response { Name } Lookup();", "must be a single identifier")]
+    [InlineData("(Response) Lookup();", "open the inline response type")]
+    [InlineData("{ inline(1) id Id } Lookup();", "Expected 0")]
+    [InlineData(": FirstBase { Name } : SecondBase Lookup();", "response base type only once")]
+    [InlineData("Lookup(: FirstBase { Name } : SecondBase);", "request base type only once")]
+    public void ReportsInvalidInlineResponseSyntax(string operation, string message)
+    {
+        var input = new ContractText("Customer.codecontract", $"contract ICustomerService {{ {operation} }}");
+        var result = CreateDriver(input, SurveyNamespace).RunGenerators(CreateCompilation()).GetRunResult();
+
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("CODESVC001", diagnostic.Id);
+        Assert.Equal(input.Path, diagnostic.Location.GetLineSpan().Path);
+        Assert.Contains(message, diagnostic.GetMessage());
+    }
+
+    [Fact]
+    public void GeneratesNamedInlineRequestsWithDataAndPropertyMetadata()
+    {
+        var input = new ContractText("Survey.codecontract", """
+            contract ISurveyService
+            {
+                PingResponse GetSurvey(
+                    summary: Selects a survey.
+                    description: Selects a survey and an optional revision.
+                    [DataContract(Name = "survey")]
+                    SurveySelection : SurveyDefaults {
+                        description: The identifier of the survey.
+                        inline id SurveyId,
+
+                        description: An empty identifier selects the latest revision.
+                        optional id VersionId,
+
+                        description: Includes **draft** revisions.
+                        [DataMember(Name = "include_drafts", IsRequired = false)]
+                        bool IncludeDrafts = true;
+
+                        description: Sets the current lifecycle state.
+                        SurveyStatus Status = Draft,
+
+                        description: Sets the earliest date.
+                        datetime Earliest = min,
+
+                        description: Records optional tags.
+                        string[] Tags = ["one", "two"],
+
+                        description: Records page counts.
+                        System.Collections.Generic.Dictionary<string, int> Counts = new System.Collections.Generic.Dictionary<string, int> { ["a"] = 1, ["b"] = 2 },
+
+                        description: Holds related information.
+                        SurveyDetails Details,
+
+                        description: A missing comment is represented by an empty string.
+                        Comment = ''
+                    });
+            }
+
+            data SurveyDefaults { }
+            data SurveyDetails { }
+            enum SurveyStatus { Draft, Published }
+            """);
+
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
+        Assert.Empty(diagnostics);
+        using var stream = new MemoryStream();
+        var result = generated.Emit(stream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var assembly = Assembly.Load(stream.ToArray());
+        var contract = assembly.GetType($"{SurveyNamespace}.ISurveyService", throwOnError: true);
+        var request = Assert.Single(Assert.Single(contract.GetMethods()).GetParameters()).ParameterType;
+        var instance = Activator.CreateInstance(request);
+        Assert.Equal("SurveySelection", request.Name);
+        Assert.Equal("SurveyDefaults", request.BaseType.Name);
+        Assert.Equal("survey", request.GetCustomAttribute<DataContractAttribute>().Name);
+        Assert.Equal("Selects a survey.", request.GetCustomAttribute<SummaryAttribute>().Summary);
+        Assert.Equal("An empty identifier selects the latest revision.", request.GetProperty("VersionId").GetCustomAttribute<DescriptionAttribute>().Description);
+        Assert.False(request.GetProperty("VersionId").GetCustomAttribute<DataMemberAttribute>().IsRequired);
+        var binding = request.GetProperty("SurveyId").GetCustomAttribute<RestUrlParameterAttribute>();
+        Assert.Equal((UrlParameterMode.Inline, 0), (binding.Mode, binding.Sequence));
+        var draft = request.GetProperty("IncludeDrafts");
+        Assert.Equal("include_drafts", draft.GetCustomAttribute<DataMemberAttribute>().Name);
+        Assert.Equal("Includes draft revisions.", draft.GetCustomAttribute<DescriptionAttribute>().Description);
+        Assert.True(Assert.IsType<bool>(draft.GetValue(instance)));
+        Assert.Equal("Draft", request.GetProperty("Status").GetValue(instance).ToString());
+        Assert.Equal(DateTime.MinValue, request.GetProperty("Earliest").GetValue(instance));
+        Assert.Equal(new[] { "one", "two" }, Assert.IsType<List<string>>(request.GetProperty("Tags").GetValue(instance)));
+        Assert.Equal(2, Assert.IsType<Dictionary<string, int>>(request.GetProperty("Counts").GetValue(instance))["b"]);
+        Assert.NotNull(request.GetProperty("Details").GetValue(instance));
+        Assert.Equal(string.Empty, request.GetProperty("Comment").GetValue(instance));
+    }
+
+    [Theory]
+    [InlineData("System.Tuple<int, int> Pair = System.Tuple.Create<int, int>(2, 5),")]
+    [InlineData("System.Tuple<int, int> Pair = System.Tuple.Create<int, -- The second item is also an integer.\n int>(2, 5),")]
+    [InlineData("System.Tuple<int, int> Pair = new(2, 5);")]
+    public void HandlesDelimitersInsideInlineRequestInitializers(string property)
+    {
+        var input = new ContractText("Survey.codecontract", $"contract ISurveyService {{ PingResponse Ping({{ {property} named int Offset }}); }}");
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
+        Assert.Empty(diagnostics);
+        using var stream = new MemoryStream();
+        var result = generated.Emit(stream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var request = Assembly.Load(stream.ToArray()).GetType($"{SurveyNamespace}.PingRequest", throwOnError: true);
+        var instance = Activator.CreateInstance(request);
+        Assert.Equal(Tuple.Create(2, 5), request.GetProperty("Pair").GetValue(instance));
+        Assert.Equal(UrlParameterMode.Named, request.GetProperty("Offset").GetCustomAttribute<RestUrlParameterAttribute>().Mode);
+    }
+
+    [Theory]
+    [InlineData("GetSurvey({ inline(1) id SurveyId });", "Expected 0")]
+    [InlineData("GetSurvey({ optional inline id SurveyId });", "cannot be optional")]
+    [InlineData("GetSurvey({ int Offset int PageSize });", "after the inline data member")]
+    [InlineData("GetSurvey(Other.Request { id SurveyId });", "must be a single identifier")]
+    [InlineData("GetSurvey([DataContract] GetSurveyRequest);", "open the inline request type")]
+    [InlineData("GetSurvey({ id SurveyId }, OtherRequest);", "exactly one request type")]
+    public void ReportsInvalidInlineRequestSyntax(string operation, string message)
+    {
+        var input = new ContractText("Survey.codecontract", $"contract ISurveyService {{ {operation} }}");
+        var result = CreateDriver(input, SurveyNamespace).RunGenerators(CreateCompilation()).GetRunResult();
+
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("CODESVC001", diagnostic.Id);
+        Assert.Equal(input.Path, diagnostic.Location.GetLineSpan().Path);
+        Assert.Contains(message, diagnostic.GetMessage());
     }
 
     [Fact]

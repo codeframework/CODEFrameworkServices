@@ -104,7 +104,9 @@ internal static class ContractEmitter
             if (index > 0) source.AppendLine();
             var member = data.Members[index];
             var isRequired = member.IsRequired ? "true" : "false";
-            EmitMetadata(source, member.Metadata, "    ", "DataMember", $"[global::System.Runtime.Serialization.DataMemberAttribute(IsRequired = {isRequired})]");
+            EmitMetadata(source, member.Metadata, "    ", "DataMember", $"[global::System.Runtime.Serialization.DataMemberAttribute(IsRequired = {isRequired})]", member.AddedInVersion);
+            if (member.AddedInVersion != null)
+                source.Append("    [global::CODE.Framework.Services.Contracts.AddedInVersionAttribute(").Append(Literal(member.AddedInVersion)).AppendLine(")]");
             source.Append("    public ").Append(member.Type).Append(' ').Append(member.Name).Append(" { get; set; }");
             var initializer = member.Initializer;
             if (initializer == null && defaults.ShouldInitialize(typeName, member.Name)) initializer = "new()";
@@ -117,10 +119,19 @@ internal static class ContractEmitter
         source.AppendLine("}");
     }
 
-    private static void EmitMetadata(StringBuilder source, DeclarationMetadata metadata, string indent, string? attributeName = null, string? defaultAttribute = null)
+    private static void EmitMetadata(StringBuilder source, DeclarationMetadata metadata, string indent, string? attributeName = null, string? defaultAttribute = null,
+        string? addedInVersion = null)
     {
         var documentation = metadata.Documentation;
-        EmitXmlDocumentation(source, indent, "summary", documentation.Summary);
+        var summary = documentation.Summary;
+        if (addedInVersion != null)
+        {
+            summary ??= documentation.Description;
+            var versionNote = $"Added in v{addedInVersion}.";
+            summary = string.IsNullOrWhiteSpace(summary) ? versionNote : summary + "\n\n" + versionNote;
+        }
+
+        EmitXmlDocumentation(source, indent, "summary", summary);
         EmitXmlDocumentation(source, indent, "description", documentation.Description);
         if (documentation.ExternalUrl != null)
             EmitXmlDocumentation(source, indent, "seealso", documentation.ExternalDescription ?? documentation.ExternalUrl, $" href=\"{SecurityElement.Escape(documentation.ExternalUrl)}\"");

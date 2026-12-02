@@ -39,6 +39,21 @@
     "body": "${1:GetItemsResponse} ${2:GetItems}(${3:GetItemsRequest});",
     "description": "Declare an operation with explicit message types."
   },
+  "Operation with inline request": {
+    "prefix": "operation-inline-request",
+    "body": ["${1:GetItem}({", "\tdescription: ${2:Identifies the requested item.}", "\t${3:inline id ItemId}", "});"],
+    "description": "Declare an operation and generate its request type from inline data properties."
+  },
+  "Operation with inline response": {
+    "prefix": "operation-inline-response",
+    "body": "{ ${1:Name} } ${2:GetItem}({ ${3:inline id ItemId} });",
+    "description": "Declare an operation and generate its response type from inline data properties."
+  },
+  "Operation with inline message base types": {
+    "prefix": "operation-inline-inherited",
+    "body": "{ ${1:Name} } : ${2:BaseServiceResponse} ${3:GetItem}({ ${4:inline id ItemId} } : ${5:BaseServiceRequest});",
+    "description": "Declare inline request and response types with base classes."
+  },
   "Synchronous operation": {
     "prefix": "sync",
     "body": "sync ${1:Ping};",
@@ -138,6 +153,11 @@
     "prefix": "optional",
     "body": "optional ${1:Search};",
     "description": "Declare a string that older serialized messages may omit."
+  },
+  "Versioned property": {
+    "prefix": "property-versioned",
+    "body": "v${1:1.0.1} ${2:id} ${3:VersionId};",
+    "description": "Record when a property was added and allow older serialized messages to omit it."
   },
   "Named URL property": {
     "prefix": "property-url-named",

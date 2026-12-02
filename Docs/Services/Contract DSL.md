@@ -91,7 +91,65 @@ contract ICatalogService
 
 An omitted response or request type defaults to the operation name plus `Response` or `Request`. You can omit empty parentheses, including in a declaration with an explicit response type such as `ItemResponse GetItem;`. Both forms generate one request parameter. Put an explicit request type in parentheses. A declaration accepts one optional modifier. The default and `async` produce `Task<TResponse>`. Both `sync` and `>` produce a direct response. Operation names are emitted exactly as written.
 
-Message type names may be simple identifiers or dot-qualified names that resolve in C#. The grammar accepts message names and one request type per operation. Use named message classes for collections, nullable fields, and other complex payloads. Handwritten C# contracts are available when you need a signature outside the DSL grammar.
+Message type names may be simple identifiers or dot-qualified names that resolve in C#. Each operation has one request and one response type. Reference either type by name or declare it inline. Handwritten C# contracts are available when you need a signature outside the DSL grammar.
+
+### Declare a request inline
+
+Write the request properties inside braces in the operation's parentheses. The generator emits a public data class in the contract namespace, named after the operation plus `Request` by default. The operation still takes one request object. Separate properties with commas or semicolons. The separator after the last property is optional.
+
+```codecontract
+description: Loads a survey revision.
+GetSurvey({ inline id SurveyId, optional id VersionId });
+```
+
+This generates the same request type and operation signature as `GetSurvey;` with a separate `data GetSurveyRequest` declaration containing those properties. Property types, initializers, attributes, documentation, and URL bindings work the same way in either form. Add the class name before the opening brace to choose a different name.
+
+```codecontract
+description: Loads a specific survey revision.
+GetSurvey(
+    description: Identifies the survey and revision to load.
+    SurveySelection {
+        description: The identifier of the survey.
+        inline id SurveyId,
+
+        description: An empty GUID selects the latest revision.
+        optional id VersionId
+    });
+```
+
+Class-level documentation and C# attributes go after the opening parenthesis and before the class name or opening brace. Add a base type after the body, as in `SurveySelection { ... } : BaseRequest`, or before it, as in `SurveySelection : BaseRequest { ... }`. Specify the base type once. Declare a generated request type once in the namespace. Other operations can reference it by name. The `operation-inline-request` editor snippet inserts an inline request.
+
+### Declare a response inline
+
+Put the response body before the operation name. An unnamed response uses the operation name plus `Response`. The same property syntax, defaults, and metadata rules apply as for an inline request. By default the operation returns `Task<TResponse>`. Use `sync` or `>` for a direct return value.
+
+```codecontract
+description: Looks up a customer by ID.
+{ id Id, FirstName, LastName } GetCustomer({ inline id Id });
+```
+
+This generates `GetCustomerResponse` and `GetCustomerRequest`. Put an explicit class name before the properties if needed. Inline requests and responses both accept `: BaseType` after their closing brace, or before their opening brace.
+
+```codecontract
+description: Looks up a customer using the shared request and response base classes.
+{ id Id, FirstName, LastName } : BaseServiceResponse GetCustomer({ inline id Id } : BaseServiceRequest);
+```
+
+To attach documentation or attributes to the response class itself, enclose its declaration in parentheses. Place the class metadata inside the parentheses and keep operation metadata above the operation.
+
+```codecontract
+description: Loads the customer profile.
+(
+    description: Represents a customer profile.
+    [DataContract(Name = "customer")]
+    CustomerDetails : BaseServiceResponse {
+        description: The name shown in the customer list.
+        DisplayName
+    }
+) GetCustomer({ inline id Id });
+```
+
+The `operation-inline-response` editor snippet inserts an inline response and request. Use `operation-inline-inherited` to include base classes on both messages.
 
 ## Import namespaces and types
 
@@ -218,6 +276,24 @@ Use `Guid`, `guid`, `uid`, or `id` as the property type for a `System.Guid`. The
 Use `bool`, `boolean`, or `bit` for a Boolean property and `DateTime` or `datetime` for a date and time property. The aliases also work in nullable and collection types. For example, `boolean Enabled;` generates a `bool`, `bit[] Flags;` generates a `List<bool>`, and `optional datetime? EndsAt = null;` generates a nullable `DateTime`. Escape or qualify a custom type whose name matches an alias, as in `@bit` or `MyNamespace.datetime`.
 
 Properties are required by default. Write `required` to make that explicit, or prefix a property with `optional` to allow older messages to omit it. These modifiers control serialized member presence. For custom serialization metadata such as a wire name, write an explicit `[DataMember(...)]` in place of the modifier.
+
+Use `vMAJOR.MINOR.PATCH` to record when a property was introduced.
+
+```codecontract
+description: Identifies the survey revision to load.
+data GetSurveyRequest
+{
+    description: Identifies the survey to load.
+    inline id SurveyId;
+
+    description: Selects the revision. An empty ID selects the latest revision.
+    v1.0.1 id VersionId;
+}
+```
+
+The version modifier makes the property optional for serialization and preserves its declared type and default. It works in standalone data classes, inline requests, and inline responses. It can be combined with `named` in either order. Since REST path segments are required, `inline` cannot be combined with a version. A version also takes the place of `required`, `optional`, or an explicit `[DataMember(...)]`.
+
+The property carries `[AddedInVersion("1.0.1")]` in the assembly. Swagger UI shows “Added in v1.0.1.” alongside the property's description in the schema or query parameter. The generator also adds the note to the C# XML summary for IntelliSense. Enable `<GenerateDocumentationFile>true</GenerateDocumentationFile>` in the contract project and distribute the matching XML file alongside the DLL, including when you ship the contract in a NuGet package. The accompanying editor snippet is `property-versioned`.
 
 Initializers set values on normal construction. A reference property can start at `null`, and the generator preserves its declared type. Add `?` explicitly to tell C# nullable reference analysis that a reference can be null. Use a nullable value type, such as `int?`, to store null in a value property. The deserializer determines how omitted members are populated.
 

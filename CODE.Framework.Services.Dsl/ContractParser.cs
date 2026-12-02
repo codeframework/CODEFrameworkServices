@@ -59,7 +59,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
             switch (Current.Text)
             {
                 case "contract" when contract == null:
-                    contract = ParseContract(metadata, out followingMetadata);
+                    contract = ParseContract(metadata, dataTypes, out followingMetadata);
                     break;
                 case "data":
                     dataTypes.Add(ParseData(metadata, out followingMetadata));
@@ -112,12 +112,13 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         return usings;
     }
 
-    private ContractDefinition ParseContract(DeclarationMetadata metadata, out DeclarationMetadata? followingMetadata)
+    private ContractDefinition ParseContract(DeclarationMetadata metadata, List<DataDefinition> dataTypes, out DeclarationMetadata? followingMetadata)
     {
         followingMetadata = null;
         Advance();
         var name = ReadIdentifier("a contract name");
-        var hasOpeningBrace = Accept(SyntaxKind.OpenBraceToken);
+        var hasOpeningBrace = Current.IsKind(SyntaxKind.OpenBraceToken) && !StartsWithInlineResponse();
+        if (hasOpeningBrace) Advance();
 
         var operations = new List<OperationDefinition>();
         while (!Current.IsKind(SyntaxKind.EndOfFileToken) && !Current.IsKind(SyntaxKind.CloseBraceToken))
@@ -130,12 +131,30 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
                 break;
             }
 
-            operations.Add(ParseOperation(operationMetadata));
+            operations.Add(ParseOperation(operationMetadata, dataTypes));
         }
 
         if (hasOpeningBrace) Expect(SyntaxKind.CloseBraceToken, "'}' to close the contract");
         if (!hasOpeningBrace && Current.IsKind(SyntaxKind.CloseBraceToken)) throw Error("Expected the end of the file.");
         return new ContractDefinition(name, metadata, operations);
+    }
+
+    private bool StartsWithInlineResponse()
+    {
+        var tokens = TokenizeAt(Current.Span.End);
+        try
+        {
+            if (!AdvancePastGroup(ref tokens, SyntaxKind.OpenBraceToken, SyntaxKind.CloseBraceToken)) return false;
+            if (tokens.Current.IsKind(SyntaxKind.ColonToken)) return true;
+            if (!tokens.Current.IsKind(SyntaxKind.IdentifierToken)) return false;
+
+            Advance(ref tokens, commentOffsets: null);
+            return tokens.Current.Kind() is SyntaxKind.OpenParenToken or SyntaxKind.SemicolonToken;
+        }
+        finally
+        {
+            tokens.Dispose();
+        }
     }
 
     private bool StartsFollowingDeclaration(bool insideContract)
@@ -222,16 +241,16 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         return new DataDefinition(name, baseType?.ToString(), GetDataTypeReference(baseType), metadata, members);
     }
 
-    private DataMemberDefinition ParseDataMember(DeclarationMetadata metadata)
+    private DataMemberDefinition ParseDataMember(DeclarationMetadata metadata, bool inline = false)
     {
-        var (propertyType, isRequired, inlineUrl) = ReadDataMemberModifiers(metadata);
+        var (propertyType, isRequired, inlineUrl, addedInVersion) = ReadDataMemberModifiers(metadata, inline);
         var firstToken = Current;
 
         string name;
         string type;
         string? listType = null;
         string? typeReference = null;
-        if (propertyType is IdentifierNameSyntax identifier && AtDataMemberSuffix())
+        if (propertyType is IdentifierNameSyntax identifier && AtDataMemberSuffix(inline))
         {
             name = identifier.Identifier.Text;
             propertyType = StringPropertyType;
@@ -250,29 +269,42 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         string? constructedType = null;
         (string Name, int Position)? identifierDefault = null;
         var initializer = Accept(SyntaxKind.EqualsToken)
-            ? ReadDataInitializer(ref type, propertyType, typeReference, out constructedType, out identifierDefault)
+            ? ReadDataInitializer(ref type, propertyType, typeReference, inline, out constructedType, out identifierDefault)
             : GetImpliedDataInitializer(propertyType, typeReference, listType);
-        Expect(SyntaxKind.SemicolonToken, "';' after the data member");
-        return new DataMemberDefinition(type, name, initializer, typeReference, constructedType, identifierDefault, firstToken.Span, isRequired, inlineUrl, metadata);
+        if (!inline) Expect(SyntaxKind.SemicolonToken, "';' after the data member");
+        else if (!Accept(SyntaxKind.CommaToken) && !Accept(SyntaxKind.SemicolonToken) && !Current.IsKind(SyntaxKind.CloseBraceToken))
+            throw Error("Expected ',', ';', or '}' after the inline data member.");
+
+        return new DataMemberDefinition(type, name, initializer, typeReference, constructedType, identifierDefault, firstToken.Span, isRequired, inlineUrl, addedInVersion, metadata);
     }
 
-    private (TypeSyntax Type, bool Required, (int Sequence, TextSpan Span)? InlineUrl) ReadDataMemberModifiers(DeclarationMetadata metadata)
+    private (TypeSyntax Type, bool Required, (int Sequence, TextSpan Span)? InlineUrl, string? AddedInVersion) ReadDataMemberModifiers(DeclarationMetadata metadata, bool inline)
     {
-        var span = Current.Span;
-        var type = ReadDataType();
         bool? required = null;
         var hasUrlModifier = false;
         (int Sequence, TextSpan Span)? inlineUrl = null;
-        while (type is IdentifierNameSyntax identifier && !AtDataMemberSuffix())
+        string? addedInVersion = null;
+        while (true)
         {
-            var modifier = identifier.Identifier.Text;
-            if (modifier is "optional" or "required")
+            var span = Current.Span;
+            var version = ReadDataMemberVersion();
+            var type = version == null ? ReadDataType() : null;
+            if (type != null && (type is not IdentifierNameSyntax || AtDataMemberSuffix(inline)))
+                return (type, required ?? true, inlineUrl, addedInVersion);
+
+            var modifier = (type as IdentifierNameSyntax)?.Identifier.Text;
+            if (version != null || modifier is "optional" or "required")
             {
                 if (required != null) throw new ContractSyntaxException("Specify only one requiredness modifier.", span);
                 if (metadata.HasAttribute("DataMember"))
                     throw new ContractSyntaxException("Use either a property modifier or an explicit DataMember attribute to set requiredness.", span);
+                if (version != null && metadata.HasAttribute("AddedInVersion"))
+                    throw new ContractSyntaxException("Use either a version modifier or an explicit AddedInVersion attribute.", span);
+                if (version != null && GetRestUrlParameterMode(metadata.RestUrlParameter?.ArgumentList) is { Name: "Inline" })
+                    throw new ContractSyntaxException("Inline URL parameters cannot be optional.", span);
 
                 required = modifier == "required";
+                addedInVersion = version;
             }
             else if (modifier is "named" or "inline")
             {
@@ -290,16 +322,32 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
                 metadata.AddAttribute("RestUrlParameter",
                     $"[global::CODE.Framework.Services.Contracts.RestUrlParameterAttribute(Mode = global::CODE.Framework.Services.Contracts.UrlParameterMode.{mode}{sequence})]");
             }
-            else break;
+            else return (type!, required ?? true, inlineUrl, addedInVersion);
 
             if (required == false && inlineUrl != null)
                 throw new ContractSyntaxException("Inline URL parameters cannot be optional.", span);
-
-            span = Current.Span;
-            type = ReadDataType();
         }
+    }
 
-        return (type, required ?? true, inlineUrl);
+    private string? ReadDataMemberVersion()
+    {
+        var token = Current;
+        if (!token.IsKind(SyntaxKind.IdentifierToken) || token.Text.Length < 2 || token.Text[0] != 'v') return null;
+        for (var index = 1; index < token.Text.Length; index++)
+            if (token.Text[index] is < '0' or > '9') return null;
+
+        var end = token.Span.End;
+        if (end + 1 >= text.Length || text[end] != '.' || text[end + 1] is < '0' or > '9') return null;
+        while (end < text.Length && text[end] is '.' or (>= '0' and <= '9')) end++;
+
+        var start = token.SpanStart + 1;
+        var version = text.Substring(start, end - start);
+        if (!Version.TryParse(version, out var parsed) || parsed.Build < 0 || parsed.Revision >= 0 ||
+            end < text.Length && SyntaxFacts.IsIdentifierPartCharacter(text[end]))
+            throw new ContractSyntaxException("Expected a member version in the form vMAJOR.MINOR.PATCH, such as v1.0.1.", TextSpan.FromBounds(token.SpanStart, end));
+
+        while (Current.SpanStart < end) Advance();
+        return version;
     }
 
     private (int Sequence, TextSpan Span) ReadInlineUrlSequence(TextSpan modifier)
@@ -329,13 +377,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
             }
 
             if (member.Metadata.RestUrlParameter is not { ArgumentList: { } arguments }) continue;
-            var mode = arguments.Arguments.FirstOrDefault(static argument => argument.NameEquals?.Name.Identifier.ValueText == "Mode")?.Expression;
-            var modeName = mode switch
-            {
-                MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
-                IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
-                _ => null
-            };
+            var (mode, modeName) = GetRestUrlParameterMode(arguments);
             if (mode == null || modeName == "Named") continue;
             var sequence = arguments.Arguments.FirstOrDefault(static argument => argument.NameEquals?.Name.Identifier.ValueText == "Sequence")?.Expression;
             if (modeName != "Inline" || sequence is not (null or LiteralExpressionSyntax { Token.Value: int }))
@@ -360,7 +402,22 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         }
     }
 
-    private bool AtDataMemberSuffix() => Current.Kind() is SyntaxKind.EqualsToken or SyntaxKind.SemicolonToken;
+    private static (ExpressionSyntax? Expression, string? Name) GetRestUrlParameterMode(AttributeArgumentListSyntax? arguments)
+    {
+        var mode = arguments?.Arguments.FirstOrDefault(static argument => argument.NameEquals?.Name.Identifier.ValueText == "Mode")?.Expression;
+        var name = mode switch
+        {
+            MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+            IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+            _ => null
+        };
+        return (mode, name);
+    }
+
+    private bool AtDataMemberSuffix(bool inline) => Current.IsKind(SyntaxKind.EqualsToken) || AtDataMemberEnd(inline);
+
+    private bool AtDataMemberEnd(bool inline) => Current.IsKind(SyntaxKind.SemicolonToken) ||
+        (inline && Current.Kind() is SyntaxKind.CommaToken or SyntaxKind.CloseBraceToken);
 
     private TypeSyntax ReadDataType()
     {
@@ -449,25 +506,48 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         return reference.ToString();
     }
 
-    private string ReadDataInitializer(ref string type, TypeSyntax propertyType, string? typeReference, out string? constructedType, out (string Name, int Position)? identifierDefault)
+    private string ReadDataInitializer(ref string type, TypeSyntax propertyType, string? typeReference, bool inline, out string? constructedType,
+        out (string Name, int Position)? identifierDefault)
     {
         constructedType = null;
         identifierDefault = null;
-        if (Current.IsKind(SyntaxKind.CharacterLiteralToken) && Current.Text == "''") return ReadEmptyDataInitializer(ref type);
+        if (Current.IsKind(SyntaxKind.CharacterLiteralToken) && Current.Text == "''") return ReadEmptyDataInitializer(ref type, inline);
 
         var start = Current.SpanStart;
         var firstCommentIndex = _customCommentOffsets.Count;
+        int? expressionEnd = null;
+        var mayContainTypeArguments = false;
+        var probedCustomComments = false;
         var depth = 0;
         while (!Current.IsKind(SyntaxKind.EndOfFileToken))
         {
             if (depth == 0 && Current.Kind() is SyntaxKind.SemicolonToken or SyntaxKind.CloseBraceToken) break;
+            if (inline && depth == 0)
+            {
+                if (Current.IsKind(SyntaxKind.LessThanToken)) mayContainTypeArguments = true;
+                if (Current.IsKind(SyntaxKind.CommaToken))
+                {
+                    // Roslyn distinguishes generic argument commas from property separators.
+                    expressionEnd ??= start + SyntaxFactory.ParseExpression(text, offset: start, consumeFullText: false).Span.End;
+                    if (Current.SpanStart >= expressionEnd && mayContainTypeArguments && !probedCustomComments)
+                    {
+                        expressionEnd = ReadInlineExpressionEnd(start, expressionEnd.Value);
+                        probedCustomComments = true;
+                    }
+
+                    if (Current.SpanStart >= expressionEnd) break;
+                }
+            }
+
             if (Current.IsKind(SyntaxKind.OpenBraceToken)) depth++;
             if (Current.IsKind(SyntaxKind.CloseBraceToken)) depth--;
+            if (inline && Current.Kind() is SyntaxKind.OpenParenToken or SyntaxKind.OpenBracketToken) depth++;
+            if (inline && Current.Kind() is SyntaxKind.CloseParenToken or SyntaxKind.CloseBracketToken) depth--;
             Advance();
         }
 
         if (start == Current.SpanStart) throw Error("Expected a C# initializer expression.");
-        if (!Current.IsKind(SyntaxKind.SemicolonToken)) throw Error("Expected ';' after the data member.");
+        if (!AtDataMemberEnd(inline)) throw Error(inline ? "Expected ',', ';', or '}' after the inline data member." : "Expected ';' after the data member.");
 
         var initializer = ReadCSharpText(start, Current.SpanStart, firstCommentIndex);
         var expression = SyntaxFactory.ParseExpression(initializer);
@@ -495,6 +575,32 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         return initializer;
     }
 
+    private int ReadInlineExpressionEnd(int start, int originalEnd)
+    {
+        var commentOffsets = new List<int>();
+        var tokens = TokenizeAt(start);
+        var depth = 0;
+        try
+        {
+            while (true)
+            {
+                Advance(ref tokens, commentOffsets);
+                var kind = tokens.Current.Kind();
+                if (kind == SyntaxKind.EndOfFileToken || (depth == 0 && kind is SyntaxKind.SemicolonToken or SyntaxKind.CloseBraceToken)) break;
+                if (kind == SyntaxKind.OpenBraceToken) depth++;
+                if (kind == SyntaxKind.CloseBraceToken) depth--;
+            }
+
+            if (commentOffsets.Count == 0) return originalEnd;
+            var normalized = ReadCSharpText(start, tokens.Current.SpanStart, commentOffsets, 0);
+            return start + SyntaxFactory.ParseExpression(normalized, consumeFullText: false).Span.End;
+        }
+        finally
+        {
+            tokens.Dispose();
+        }
+    }
+
     private static TypeSyntax? GetBoundedType(TypeSyntax propertyType, string? typeReference)
     {
         var type = propertyType is NullableTypeSyntax nullable ? nullable.ElementType : propertyType;
@@ -520,11 +626,11 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         };
     }
 
-    private string ReadEmptyDataInitializer(ref string type)
+    private string ReadEmptyDataInitializer(ref string type, bool inline)
     {
         var span = Current.Span;
         Advance();
-        if (!Current.IsKind(SyntaxKind.SemicolonToken))
+        if (!AtDataMemberEnd(inline))
             throw new ContractSyntaxException("The empty default '' must be the whole property initializer.", span);
 
         var spelling = string.Concat(SyntaxFactory.ParseTokens(type).Select(token => token.Text));
@@ -543,7 +649,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         }
     }
 
-    private OperationDefinition ParseOperation(DeclarationMetadata metadata)
+    private OperationDefinition ParseOperation(DeclarationMetadata metadata, List<DataDefinition> dataTypes)
     {
         var isAsync = true;
         var hasExecutionModifier = false;
@@ -567,28 +673,41 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
             Advance();
         }
 
+        var wrappedResponse = Accept(SyntaxKind.OpenParenToken);
+        var responseMetadata = wrappedResponse ? ReadMetadata() : null;
         var nameToken = Current;
-        var firstName = ReadQualifiedName();
+        var firstName = AtInlineDataStart() ? null : ReadQualifiedName();
         string name;
         string response;
-        if (Current.Kind() is SyntaxKind.OpenParenToken or SyntaxKind.SemicolonToken)
+        if (wrappedResponse || AtInlineDataStart())
         {
-            if (firstName.Contains("."))
+            var declaration = ParseInlineData(firstName, TextSpan.FromBounds(nameToken.SpanStart, Current.SpanStart), responseMetadata ?? ReadMetadata(), "response");
+            if (wrappedResponse) Expect(SyntaxKind.CloseParenToken, "')' after the inline response type");
+
+            nameToken = Current;
+            name = ReadIdentifier("an operation name");
+            var responseType = declaration.ToDataDefinition($"{name}Response");
+            dataTypes.Add(responseType);
+            response = responseType.Name;
+        }
+        else if (Current.Kind() is SyntaxKind.OpenParenToken or SyntaxKind.SemicolonToken)
+        {
+            name = firstName!;
+            if (name.Contains("."))
                 throw new ContractSyntaxException("An operation name must be a single identifier.", TextSpan.FromBounds(nameToken.SpanStart, Current.SpanStart));
-            name = firstName;
             response = $"{name}Response";
         }
         else
         {
-            response = firstName;
+            response = firstName!;
             nameToken = Current;
             name = ReadIdentifier("an operation name");
         }
 
-        string? request = null;
+        var request = $"{name}Request";
         if (Accept(SyntaxKind.OpenParenToken))
         {
-            if (!Current.IsKind(SyntaxKind.CloseParenToken)) request = ReadQualifiedName();
+            if (!Current.IsKind(SyntaxKind.CloseParenToken)) request = ParseOperationRequest(request, dataTypes);
             if (Current.IsKind(SyntaxKind.CommaToken)) throw Error("An operation takes exactly one request type.");
             Expect(SyntaxKind.CloseParenToken, "')' after the request type");
         }
@@ -600,7 +719,50 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         var restName = prefix != null && operationName.Length > prefix.Length ? operationName.Substring(prefix.Length) : null;
         metadata.ApplyRestDefaults(explicitVerb ?? prefix ?? "Post", restName);
 
-        return new OperationDefinition(name, isAsync, request ?? $"{name}Request", response, metadata);
+        return new OperationDefinition(name, isAsync, request, response, metadata);
+    }
+
+    private string ParseOperationRequest(string defaultName, List<DataDefinition> dataTypes)
+    {
+        var start = Current.SpanStart;
+        var metadata = ReadMetadata();
+        var hasMetadata = Current.SpanStart != start;
+        var nameStart = Current.SpanStart;
+        var name = AtInlineDataStart() ? null : ReadQualifiedName();
+        if (!AtInlineDataStart())
+        {
+            if (hasMetadata) throw Error("Expected '{' to open the inline request type.");
+            return name!;
+        }
+
+        var declaration = ParseInlineData(name, TextSpan.FromBounds(nameStart, Current.SpanStart), metadata, "request").ToDataDefinition(defaultName);
+        dataTypes.Add(declaration);
+        return declaration.Name;
+    }
+
+    private bool AtInlineDataStart() => Current.Kind() is SyntaxKind.OpenBraceToken or SyntaxKind.ColonToken;
+
+    private InlineDataDefinition ParseInlineData(string? name, TextSpan nameSpan, DeclarationMetadata metadata, string role)
+    {
+        if (name?.IndexOf('.') >= 0)
+            throw new ContractSyntaxException($"An inline {role} type name must be a single identifier.", nameSpan);
+
+        var baseType = Accept(SyntaxKind.ColonToken) ? ReadDataType() : null;
+        Expect(SyntaxKind.OpenBraceToken, $"'{{' to open the inline {role} type");
+        var members = new List<DataMemberDefinition>();
+        while (Current.Kind() is not (SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
+            members.Add(ParseDataMember(ReadMetadata(), inline: true));
+
+        Expect(SyntaxKind.CloseBraceToken, $"'}}' to close the inline {role} type");
+        if (Current.IsKind(SyntaxKind.ColonToken))
+        {
+            if (baseType != null) throw Error($"Specify the inline {role} base type only once.");
+            Advance();
+            baseType = ReadDataType();
+        }
+
+        ValidateInlineUrlParameters(members);
+        return new InlineDataDefinition(name, baseType, metadata, members);
     }
 
     private bool IsRestVerbModifier()
@@ -609,7 +771,11 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         try
         {
             Advance(ref tokens, commentOffsets: null);
-            return tokens.Current.Kind() is SyntaxKind.IdentifierToken or SyntaxKind.GreaterThanToken;
+            if (!tokens.Current.IsKind(SyntaxKind.OpenParenToken))
+                return tokens.Current.Kind() is SyntaxKind.IdentifierToken or SyntaxKind.GreaterThanToken or SyntaxKind.OpenBraceToken or SyntaxKind.ColonToken;
+
+            // A verb can also be an operation name followed by its own request parentheses.
+            return AdvancePastGroup(ref tokens, SyntaxKind.OpenParenToken, SyntaxKind.CloseParenToken) && tokens.Current.IsKind(SyntaxKind.IdentifierToken);
         }
         finally
         {
@@ -694,15 +860,17 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         return attributeText;
     }
 
-    private string ReadCSharpText(int start, int end, int firstCommentIndex)
+    private string ReadCSharpText(int start, int end, int firstCommentIndex) => ReadCSharpText(start, end, _customCommentOffsets, firstCommentIndex);
+
+    private string ReadCSharpText(int start, int end, List<int> commentOffsets, int firstCommentIndex)
     {
         var fragment = text.Substring(start, end - start);
-        if (firstCommentIndex == _customCommentOffsets.Count) return fragment;
+        if (firstCommentIndex == commentOffsets.Count) return fragment;
 
         var converted = new StringBuilder(fragment);
-        for (var index = firstCommentIndex; index < _customCommentOffsets.Count; index++)
+        for (var index = firstCommentIndex; index < commentOffsets.Count; index++)
         {
-            var offset = _customCommentOffsets[index] - start;
+            var offset = commentOffsets[index] - start;
             converted[offset] = '/';
             converted[offset + 1] = '/';
         }
@@ -761,6 +929,30 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
 
     private void Advance() => Advance(ref _tokens, _customCommentOffsets);
 
+    private bool AdvancePastGroup(ref IEnumerator<SyntaxToken> tokens, SyntaxKind opening, SyntaxKind closing)
+    {
+        var depth = 1;
+        while (depth > 0)
+        {
+            Advance(ref tokens, commentOffsets: null);
+            var token = tokens.Current;
+            if (ContractDocumentation.ParseIfPresent(source, token.SpanStart, token.Text, cancellationToken, out var resumeAt) != null)
+            {
+                tokens.Dispose();
+                tokens = TokenizeAt(resumeAt);
+                continue;
+            }
+
+            var kind = token.Kind();
+            if (kind == SyntaxKind.EndOfFileToken) return false;
+            if (kind == opening) depth++;
+            if (kind == closing) depth--;
+        }
+
+        Advance(ref tokens, commentOffsets: null);
+        return true;
+    }
+
     private void Advance(ref IEnumerator<SyntaxToken> tokens, List<int>? commentOffsets)
     {
         while (true)
@@ -812,6 +1004,11 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         internal IReadOnlyList<OperationDefinition> Operations { get; } = operations;
     }
 
+    private sealed class InlineDataDefinition(string? name, TypeSyntax? baseType, DeclarationMetadata metadata, IReadOnlyList<DataMemberDefinition> members)
+    {
+        internal DataDefinition ToDataDefinition(string defaultName) => new(name ?? defaultName, baseType?.ToString(), GetDataTypeReference(baseType), metadata, members);
+    }
+
     internal sealed class DataDefinition(string name, string? baseType, string? baseTypeReference, DeclarationMetadata metadata, IReadOnlyList<DataMemberDefinition> members)
     {
         internal string Name { get; } = name;
@@ -831,7 +1028,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
     }
 
     internal sealed class DataMemberDefinition(string type, string name, string? initializer, string? typeReference, string? constructedType,
-        (string Name, int Position)? identifierDefault, TextSpan nameSpan, bool isRequired, (int Sequence, TextSpan Span)? inlineUrl, DeclarationMetadata metadata)
+        (string Name, int Position)? identifierDefault, TextSpan nameSpan, bool isRequired, (int Sequence, TextSpan Span)? inlineUrl, string? addedInVersion, DeclarationMetadata metadata)
     {
         internal string Type { get; } = type;
         internal string Name { get; } = name;
@@ -842,6 +1039,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         internal TextSpan NameSpan { get; } = nameSpan;
         internal bool IsRequired { get; } = isRequired;
         internal (int Sequence, TextSpan Span)? InlineUrl { get; } = inlineUrl;
+        internal string? AddedInVersion { get; } = addedInVersion;
         internal DeclarationMetadata Metadata { get; } = metadata;
     }
 

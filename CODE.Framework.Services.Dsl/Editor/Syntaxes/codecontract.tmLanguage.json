@@ -50,6 +50,12 @@
         "0": { "name": "punctuation.section.block.end.codecontract" }
       },
       "patterns": [
+        { "include": "#data-members" },
+        { "begin": "=", "end": ";", "patterns": [{ "include": "#data-value" }] }
+      ]
+    },
+    "data-members": {
+      "patterns": [
         { "include": "#documentation-fields" },
         { "include": "#comments" },
         { "include": "#attributes" },
@@ -58,7 +64,7 @@
           "captures": { "1": { "name": "storage.type.codecontract" } }
         },
         {
-          "match": "\\b(optional|required)[ \\t]+(@?[\\p{L}_]\\w*)(?=[ \\t]*[=;])",
+          "match": "\\b(optional|required|v[0-9]+\\.[0-9]+\\.[0-9]+)[ \\t]+(@?[\\p{L}_]\\w*)(?=[ \\t]*(?:[=;,}]|$))",
           "captures": {
             "1": { "name": "storage.modifier.codecontract" },
             "2": { "name": "variable.other.property.codecontract" }
@@ -73,10 +79,10 @@
         },
         {
           "name": "storage.modifier.codecontract",
-          "match": "\\b(?:named|inline)\\b(?=[ \\t]+(?![ \\t]*[=;]))"
+          "match": "\\b(?:named|inline)\\b(?=[ \\t]+(?![ \\t]*(?:[=;,}]|$)))"
         },
         {
-          "match": "(@?[\\p{L}_][\\w.:@]*(?:<[^;={}]+>)?(?:\\?|\\[[,]*\\])*)[ \\t]+(@?[\\p{L}_]\\w*)(?=[ \\t]*[=;])",
+          "match": "(@?[\\p{L}_][\\w.:@]*(?:<[^;={}]+>)?(?:\\?|\\[[,]*\\])*)[ \\t]+(@?[\\p{L}_]\\w*)(?=[ \\t]*(?:[=;,}]|$))",
           "captures": {
             "1": { "name": "storage.type.codecontract" },
             "2": { "name": "variable.other.property.codecontract" }
@@ -84,32 +90,51 @@
         },
         {
           "name": "variable.other.property.codecontract",
-          "match": "@?[\\p{L}_]\\w*(?=[ \\t]*[=;])"
+          "match": "@?[\\p{L}_]\\w*(?=[ \\t]*(?:[=;,}]|$))"
         },
         {
           "name": "storage.modifier.codecontract",
-          "match": "\\b(?:optional|required)\\b"
+          "match": "\\b(?:(?:optional|required)\\b|v[0-9]+\\.[0-9]+\\.[0-9]+(?=[ \\t]|$))"
         },
         {
-          "match": "=[ \\t]*((?i:(?:min|max)(?:value)?))(?=[ \\t]*;)",
+          "match": "=[ \\t]*((?i:(?:min|max)(?:value)?))(?=[ \\t]*(?:[;,}]|$))",
           "captures": { "1": { "name": "constant.language.codecontract" } }
-        },
-        {
-          "begin": "=",
-          "end": ";",
-          "patterns": [
-            { "name": "constant.language.empty.codecontract", "match": "''" },
-            { "include": "#attribute-values" },
-            {
-              "name": "variable.other.enummember.codecontract",
-              "match": "@?[\\p{L}_]\\w*(?=[ \\t]*;)"
-            }
-          ]
         },
         {
           "name": "punctuation.separator.codecontract",
           "match": "[{;]"
         }
+      ]
+    },
+    "data-value": {
+      "patterns": [
+        { "name": "constant.language.empty.codecontract", "match": "''" },
+        { "include": "#attribute-values" },
+        { "begin": "\\{", "end": "\\}", "patterns": [{ "include": "#data-value" }] },
+        { "begin": "\\(", "end": "\\)", "patterns": [{ "include": "#data-value" }] },
+        { "begin": "\\[", "end": "\\]", "patterns": [{ "include": "#data-value" }] },
+        {
+          "name": "variable.other.enummember.codecontract",
+          "match": "@?[\\p{L}_]\\w*(?=[ \\t]*(?:[;,}]|$))"
+        }
+      ]
+    },
+    "inline-data": {
+      "name": "meta.data.inline.codecontract",
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        { "include": "#data-members" },
+        { "begin": "=", "end": "(?=[,;}])", "patterns": [{ "include": "#data-value" }] }
+      ]
+    },
+    "inline-data-header": {
+      "patterns": [
+        {
+          "match": ":[ \\t]*(@?[\\p{L}_][\\w.:@]*(?:<[^;={}]+>)?)",
+          "captures": { "1": { "name": "storage.type.codecontract" } }
+        },
+        { "name": "entity.name.type.class.codecontract", "match": "@?[\\p{L}_]\\w*(?=[ \\t]*[:{])" }
       ]
     },
     "enum": {
@@ -148,11 +173,14 @@
           }
         },
         {
-          "match": "\\b(contract)[ \\t]+(@?[\\p{L}_]\\w*)(?![ \\t]*[=;(])(?=[ \\t{]|--|//|/\\*|\\\\\\\\|$)",
-          "captures": {
+          "begin": "\\b(contract)[ \\t]+(@?[\\p{L}_]\\w*)(?![ \\t]*[=;(])(?=[ \\t{]|--|//|/\\*|\\\\\\\\|$)",
+          "end": "\\{(?![^{}]*\\}[ \\t]*(?::|@?[\\p{L}_]\\w*[ \\t]*[;(]))|(?=\\S)",
+          "applyEndPatternLast": true,
+          "beginCaptures": {
             "1": { "name": "storage.type.interface.codecontract" },
             "2": { "name": "entity.name.type.interface.codecontract" }
-          }
+          },
+          "patterns": [{ "include": "#comments" }]
         },
         {
           "name": "storage.modifier.async.codecontract",
@@ -164,8 +192,10 @@
         },
         {
           "name": "storage.modifier.codecontract",
-          "match": "\\b(?i:post|get|put|delete|head|trace|search|connect|propfind|proppatch|patch|mkcol|copy|move|lock|unlock|options|postorput)\\b(?=[ \\t]*>|[ \\t]+@?[\\p{L}_])"
+          "match": "\\b(?i:post|get|put|delete|head|trace|search|connect|propfind|proppatch|patch|mkcol|copy|move|lock|unlock|options|postorput)\\b(?=[ \\t]*[>{:]|[ \\t]+@?[\\p{L}_])"
         },
+        { "include": "#inline-data-header" },
+        { "include": "#inline-data" },
         {
           "match": "(@?[\\p{L}_][\\w]*(?:\\.@?[\\p{L}_][\\w]*)*)[ \\t]+(@?[\\p{L}_][\\w]*)(?=[ \\t]*[(;])",
           "captures": {
@@ -188,7 +218,11 @@
             "0": { "name": "punctuation.section.group.end.codecontract" }
           },
           "patterns": [
+            { "include": "#documentation-fields" },
             { "include": "#comments" },
+            { "include": "#attributes" },
+            { "include": "#inline-data-header" },
+            { "include": "#inline-data" },
             {
               "name": "storage.type.codecontract",
               "match": "@?[\\p{L}_][\\w]*(?:\\.@?[\\p{L}_][\\w]*)*"

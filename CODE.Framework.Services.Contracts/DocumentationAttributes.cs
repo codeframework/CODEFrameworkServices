@@ -1,6 +1,16 @@
 ﻿namespace CODE.Framework.Services.Contracts;
 
 /// <summary>
+/// Records the contract version in which a property was introduced.
+/// </summary>
+/// <param name="version">The contract version without the leading v.</param>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class AddedInVersionAttribute(string version) : Attribute
+{
+    public string Version { get; } = version;
+}
+
+/// <summary>
 /// Generic description attribute usable in all service elements
 /// </summary>
 /// <remarks>

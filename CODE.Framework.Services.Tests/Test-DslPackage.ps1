@@ -25,7 +25,9 @@ function Write-Fixture($Path, $Content) {
 
 [void][IO.Directory]::CreateDirectory($feed)
 foreach ($name in @('CODE.Framework.Services.Contracts', 'CODE.Framework.Services.Dsl')) {
-    Invoke-DotNet pack (Join-Path $repo "$name/$name.csproj") -c $BuildConfiguration --output $feed --no-restore --disable-build-servers "-p:PackageVersion=$version"
+    $project = Join-Path $repo "$name/$name.csproj"
+    Invoke-DotNet build $project -c $BuildConfiguration --no-restore --disable-build-servers '-p:GeneratePackageOnBuild=false'
+    Invoke-DotNet pack $project -c $BuildConfiguration --output $feed --no-build --disable-build-servers "-p:PackageVersion=$version"
 }
 
 $globalPackagesOutput = Invoke-DotNet nuget locals global-packages --list
@@ -48,6 +50,8 @@ $contractProject = @'
     <TargetFramework>netstandard2.0</TargetFramework>
     <LangVersion>12</LangVersion>
     <RootNamespace>Packaged.Contracts</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageIcon></PackageIcon>
     <CodeContractFileExcludes>Skipped/**/*.codecontract</CodeContractFileExcludes>
     <DefaultItemExcludes>$(DefaultItemExcludes);Excluded/**</DefaultItemExcludes>
     <WarningsAsErrors>CS8032;CS8784;CS8785;CS9057</WarningsAsErrors>
@@ -65,11 +69,7 @@ Write-Fixture (Join-Path $contracts 'Nested/Service.codecontract') @'
 contract IPackageService
 
 description: Returns the **packaged** response.
-Get;
-
-data GetRequest
-data GetResponse
-ExplicitMarker[] Items;
+{ ExplicitMarker[] Items } Get({ v1.0.1 int Offset });
 '@
 Write-Fixture (Join-Path $contracts 'Explicit.codecontract') 'data ExplicitMarker'
 foreach ($path in @('obj/Stale.codecontract','bin/Stale.codecontract','Skipped/Stale.codecontract','Excluded/Stale.codecontract')) {
@@ -95,7 +95,8 @@ using Packaged.Contracts;
 
 var operation = typeof(IPackageService).GetMethod("Get");
 var description = operation.GetCustomAttributes(typeof(DescriptionAttribute), false).Cast<DescriptionAttribute>().Single();
-if (description.Description != "Returns the packaged response." || new GetResponse().Items.Count != 0)
+var version = typeof(GetRequest).GetProperty("Offset").GetCustomAttributes(typeof(AddedInVersionAttribute), false).Cast<AddedInVersionAttribute>().Single();
+if (description.Description != "Returns the packaged response." || version.Version != "1.0.1" || new GetRequest().Offset != 0 || new GetResponse().Items.Count != 0)
     throw new InvalidOperationException("Generated service metadata or defaults are incorrect.");
 '@
 Write-Fixture (Join-Path $client 'Standalone.codecontract') 'must not be compiled'
@@ -110,6 +111,25 @@ try {
 
     $deps = Get-Content (Join-Path $client "bin/$BuildConfiguration/net10.0/Client.deps.json") -Raw
     if ($deps -match '"(?:CODE\.Framework\.Services\.Dsl|Markdig)/') { throw 'Generator assemblies appeared in downstream runtime dependencies.' }
+
+    Invoke-DotNet pack (Join-Path $contracts 'Contracts.csproj') -c $BuildConfiguration --no-build --disable-build-servers --output $work "-p:PackageId=Packaged.Contracts" "-p:PackageVersion=$version"
+    $package = [IO.Compression.ZipFile]::OpenRead((Join-Path $work "Packaged.Contracts.$version.nupkg"))
+    try {
+        $entry = $package.GetEntry('lib/netstandard2.0/Contracts.xml')
+        if (-not $entry) { throw 'The packed contract is missing its IntelliSense XML file.' }
+        $reader = [IO.StreamReader]::new($entry.Open())
+        try {
+            [xml]$documentation = $reader.ReadToEnd()
+            $summary = $documentation.SelectSingleNode("//member[@name='P:Packaged.Contracts.GetRequest.Offset']/summary")
+            if ($summary.InnerText -ne 'Added in v1.0.1.') { throw 'The packed IntelliSense XML is missing the property version.' }
+        }
+        finally {
+            $reader.Dispose()
+        }
+    }
+    finally {
+        $package.Dispose()
+    }
 }
 finally {
     Pop-Location
