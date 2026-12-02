@@ -163,6 +163,15 @@ test("highlights Boolean and DateTime aliases in data properties", () => {
   assert.match(html, /<span class="hljs-type">datetime\?<\/span> <span class="hljs-property">EndsAt<\/span>/);
 });
 
+test("highlights REST URL modifiers and inline positions", () => {
+  const html = highlight("data Request\n{\n  optional named int Offset;\n  named optional Query;\n  inline Search;\n  inline(1) optional SurveyStatus Status;\n  named;\n}");
+  assert.match(html, /hljs-keyword">optional<\/span> <span class="hljs-keyword">named<\/span> <span class="hljs-type">int<\/span>/);
+  assert.match(html, /hljs-keyword">named<\/span> <span class="hljs-keyword">optional<\/span> <span class="hljs-property">Query<\/span>/);
+  assert.match(html, /hljs-keyword">inline<\/span> <span class="hljs-property">Search<\/span>/);
+  assert.match(html, /hljs-keyword">inline<\/span>\(<span class="hljs-number">1<\/span>\)/);
+  assert.match(html, /hljs-property">named<\/span>;/);
+});
+
 test("highlights bare bounds in data property initializers", () => {
   const html = highlight("data Limits\n{\n  datetime StartDate = min;\n  datetime EndDate = MaXvAlUe;\n  int Count = int.MaxValue;\n}");
   assert.match(html, /<span class="hljs-literal">min<\/span>/);

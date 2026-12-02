@@ -139,6 +139,16 @@
     "body": "optional ${1:Search};",
     "description": "Declare a string that older serialized messages may omit."
   },
+  "Named URL property": {
+    "prefix": "property-url-named",
+    "body": "named ${1:Search};",
+    "description": "Bind a request property to a REST query parameter."
+  },
+  "Inline URL property": {
+    "prefix": "property-url-inline",
+    "body": "inline(${1:0}) ${2:Id};",
+    "description": "Bind a request property to a zero-based REST path position."
+  },
   "Summary": {
     "prefix": "summary",
     "body": "summary: ${1:Summarize the declaration.}",

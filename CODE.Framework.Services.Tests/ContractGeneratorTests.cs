@@ -451,6 +451,101 @@ public class ContractGeneratorTests
     }
 
     [Fact]
+    public void GeneratesNamedAndInlineRestUrlParameterAttributes()
+    {
+        var input = new ContractText("Surveys.codecontract", """
+            description: Selects surveys.
+            data GetSurveysRequest
+            {
+                description: Skips matching surveys.
+                optional named int Offset;
+
+                description: Limits the page size.
+                named optional int PageSize = 50;
+
+                description: Selects a lifecycle state.
+                inline(1) optional SurveyStatus Status = Unspecified;
+
+                description: Matches part of a name.
+                optional inline Search;
+
+                description: Identifies the linked entity.
+                named id EntityId;
+
+                description: Carries content for body-based operations.
+                Content;
+            }
+
+            description: Identifies a survey lifecycle state.
+            enum SurveyStatus { Unspecified, Active }
+            """);
+
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
+        Assert.Empty(diagnostics);
+        using var stream = new MemoryStream();
+        var result = generated.Emit(stream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var assembly = Assembly.Load(stream.ToArray());
+        var request = assembly.GetType($"{SurveyNamespace}.GetSurveysRequest");
+        var instance = Activator.CreateInstance(request);
+        Assert.Equal(50, request.GetProperty("PageSize").GetValue(instance));
+        Assert.Equal("Unspecified", request.GetProperty("Status").GetValue(instance).ToString());
+        Assert.Equal(Guid.Empty, request.GetProperty("EntityId").GetValue(instance));
+        Assert.Null(request.GetProperty("Content").GetCustomAttribute<RestUrlParameterAttribute>());
+        Assert.True(request.GetProperty("EntityId").GetCustomAttribute<DataMemberAttribute>().IsRequired);
+        foreach (var name in new[] { "Offset", "PageSize", "Search", "Status" })
+            Assert.False(request.GetProperty(name).GetCustomAttribute<DataMemberAttribute>().IsRequired);
+
+        Assert.Equal(UrlParameterMode.Named, request.GetProperty("Offset").GetCustomAttribute<RestUrlParameterAttribute>().Mode);
+        Assert.Equal(UrlParameterMode.Named, request.GetProperty("PageSize").GetCustomAttribute<RestUrlParameterAttribute>().Mode);
+        var search = request.GetProperty("Search").GetCustomAttribute<RestUrlParameterAttribute>();
+        var status = request.GetProperty("Status").GetCustomAttribute<RestUrlParameterAttribute>();
+        Assert.Equal((UrlParameterMode.Inline, 0), (search.Mode, search.Sequence));
+        Assert.Equal((UrlParameterMode.Inline, 1), (status.Mode, status.Sequence));
+    }
+
+    [Theory]
+    [InlineData("inline(0) Query; inline(1) Scope;")]
+    [InlineData("inline(2) Last; inline First; inline(1) Middle;")]
+    [InlineData("[RestUrlParameter(Mode = UrlParameterMode.Inline)] Query; inline(1) Scope;")]
+    [InlineData("inline Query; [RestUrlParameter(Mode = UrlParameterMode.Inline, Sequence = 1)] Scope;")]
+    [InlineData("[RestUrlParameter(Mode = UrlParameterMode.Inline, Sequence = 3)] Legacy;")]
+    [InlineData("optional named; inline; optional @named Value;")]
+    public void AcceptsContiguousInlineSequencesAndPreservesLegacyDeclarations(string properties)
+    {
+        var input = new ContractText("Surveys.codecontract", $"data Request {{ {properties} }}");
+        var result = CreateDriver(input, SurveyNamespace).RunGenerators(CreateCompilation()).GetRunResult();
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Theory]
+    [InlineData("inline(1) Query;", "1", "Expected 0")]
+    [InlineData("inline Query; inline(3) Scope;", "3", "Expected 1")]
+    [InlineData("inline Query; inline Scope;", "inline", "already assigned")]
+    [InlineData("inline Query; inline(0) Scope;", "0", "already assigned")]
+    [InlineData("[RestUrlParameter(Mode = UrlParameterMode.Inline)] Query; inline Scope;", "inline", "already assigned")]
+    [InlineData("inline(-1) Query;", "-", "nonnegative integer")]
+    [InlineData("inline(1.5) Query;", "1.5", "nonnegative integer")]
+    [InlineData("inline(2147483648) Query;", "2147483648", "nonnegative integer")]
+    [InlineData("named(1) Query;", "(", "Only inline")]
+    [InlineData("named inline Query;", "inline", "one REST URL")]
+    [InlineData("[RestUrlParameter] named Query;", "named", "explicit RestUrlParameter")]
+    [InlineData("named optional required Query;", "required", "one requiredness")]
+    public void ReportsInvalidInlineUrlSequencesAndConflictingModifiers(string properties, string token, string message)
+    {
+        var input = new ContractText("Surveys.codecontract", $"data Request {{ {properties} }}");
+        var result = CreateDriver(input, SurveyNamespace).RunGenerators(CreateCompilation()).GetRunResult();
+
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("CODESVC001", diagnostic.Id);
+        Assert.Equal(input.Path, diagnostic.Location.GetLineSpan().Path);
+        Assert.Equal(token, input.GetText().ToString(diagnostic.Location.SourceSpan));
+        Assert.Contains(message, diagnostic.GetMessage());
+    }
+
+    [Fact]
     public void GeneratesPublicCSharpEnumsAndPreservesEnumMetadata()
     {
         var input = new ContractText("Survey.codecontract", """

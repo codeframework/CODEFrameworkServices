@@ -33,8 +33,7 @@ description: Identifies the catalog item to look up.
 data GetItemRequest
 
 description: The catalog SKU to match exactly.
-[RestUrlParameter]
-Sku;
+named Sku;
 
 description: Returns the catalog item's display name.
 data GetItemResponse : BaseServiceResponse

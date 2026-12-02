@@ -236,7 +236,35 @@ data ScheduleLimits
 }
 ```
 
-If a C# type is named `optional` or `required`, escape the name as `@optional` or `@required` when using it as a property type.
+If a C# type is named `optional`, `required`, `named`, or `inline`, prefix its name with `@` when using it as an unqualified property type.
+
+### Bind request properties to the URL
+
+Use `named` for a query parameter and `inline` for a path segment. Either modifier can go before or after `optional` or `required`. Each emits a `RestUrlParameter` attribute. Unmarked properties use the host's default binding, which allows named query parameters on GET operations. Use explicit `named` when you want URL metadata, including for an operation that also accepts a request body.
+
+```codecontract
+description: Selects and pages matching surveys.
+data GetSurveysRequest
+{
+    description: Matches part of a survey name.
+    optional inline Search;
+
+    description: Selects the lifecycle state.
+    inline(1) optional SurveyStatus Status = Unspecified;
+
+    description: Skips the specified number of results.
+    named optional int Offset;
+}
+
+description: Identifies the survey lifecycle state.
+enum SurveyStatus { Unspecified, Draft, Published }
+```
+
+Inline positions within a declaration must be unique and contiguous, starting at zero. Write `inline` or `inline(0)` for the first segment and give every later segment an explicit position. The positions determine the URL order regardless of the order of the properties. Duplicate positions, a missing zero, or gaps are reported as `CODESVC001`.
+
+In this example, the host appends `/{Search}/{Status}` to the operation route and reads `Offset` from a query string such as `?Offset=20`. The `optional` modifier controls serialized member presence. Inline segments are still part of the route template.
+
+You can still write `[RestUrlParameter(...)]` directly. Use one form per property. When a declaration mixes shorthand and attributes, the generator includes inline attributes with a directly specified mode and a literal position (or the default position of zero). If it encounters a computed attribute value, it can still report duplicate known positions but leaves the gap check to declarations with fully known positions.
 
 ## Declare enums
 
@@ -270,7 +298,7 @@ From the repository root on Windows, run the editor installer and reopen the edi
 
 Visual Studio and VS Code include support for TextMate grammars. The installer adds the `.codecontract` grammar and snippets to both editors, plus a theme mapping for Visual Studio. In VS Code it registers the files through a syntax-and-snippets package. This setup uses the editors' built-in support and needs no separate TextMate installation or runtime. CLI builds work independently of the editor setup.
 
-In a `.codecontract` file, use the editor's completion list (`Ctrl+Space` with standard shortcuts) for snippets such as `using`, `using-alias`, `using-static`, `data`, `enum`, `property`, `property-typed`, `property-data`, `property-list`, `property-guid`, `property-bool`, `property-datetime`, `property-bound`, `property-enum`, `optional`, `required`, and `response`. These completions insert DSL syntax with editable placeholders.
+In a `.codecontract` file, use the editor's completion list (`Ctrl+Space` with standard shortcuts) for snippets such as `using`, `using-alias`, `using-static`, `data`, `enum`, `property`, `property-typed`, `property-data`, `property-list`, `property-guid`, `property-bool`, `property-datetime`, `property-bound`, `property-enum`, `optional`, `required`, and `response`. Use `property-url-named` and `property-url-inline` for REST URL properties. These completions insert DSL syntax with editable placeholders.
 
 Enter enum member names manually in `.codecontract` files. Typing `=` or `SurveyStatus.` does not open a list of enum members in the DSL. Normal C# IntelliSense can list the members of the generated enum when you use it in a `.cs` file.
 

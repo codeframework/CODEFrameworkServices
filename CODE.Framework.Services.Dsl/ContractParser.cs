@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -217,23 +218,14 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
 
         if (hasOpeningBrace) Expect(SyntaxKind.CloseBraceToken, "'}' to close the data declaration");
         if (!hasOpeningBrace && Current.IsKind(SyntaxKind.CloseBraceToken)) throw Error("Unexpected '}' after a data declaration without an opening brace.");
+        ValidateInlineUrlParameters(members);
         return new DataDefinition(name, baseType?.ToString(), GetDataTypeReference(baseType), metadata, members);
     }
 
     private DataMemberDefinition ParseDataMember(DeclarationMetadata metadata)
     {
+        var (propertyType, isRequired, inlineUrl) = ReadDataMemberModifiers(metadata);
         var firstToken = Current;
-        var propertyType = ReadDataType();
-        var isRequired = true;
-        if (propertyType is IdentifierNameSyntax { Identifier.Text: "optional" or "required" } && !AtDataMemberSuffix())
-        {
-            if (metadata.HasAttribute("DataMember"))
-                throw new ContractSyntaxException("Use either a property modifier or an explicit DataMember attribute to set requiredness.", firstToken.Span);
-
-            isRequired = firstToken.Text == "required";
-            firstToken = Current;
-            propertyType = ReadDataType();
-        }
 
         string name;
         string type;
@@ -261,7 +253,108 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
             ? ReadDataInitializer(ref type, propertyType, typeReference, out constructedType, out identifierDefault)
             : GetImpliedDataInitializer(propertyType, typeReference, listType);
         Expect(SyntaxKind.SemicolonToken, "';' after the data member");
-        return new DataMemberDefinition(type, name, initializer, typeReference, constructedType, identifierDefault, firstToken.Span, isRequired, metadata);
+        return new DataMemberDefinition(type, name, initializer, typeReference, constructedType, identifierDefault, firstToken.Span, isRequired, inlineUrl, metadata);
+    }
+
+    private (TypeSyntax Type, bool Required, (int Sequence, TextSpan Span)? InlineUrl) ReadDataMemberModifiers(DeclarationMetadata metadata)
+    {
+        var span = Current.Span;
+        var type = ReadDataType();
+        bool? required = null;
+        var hasUrlModifier = false;
+        (int Sequence, TextSpan Span)? inlineUrl = null;
+        while (type is IdentifierNameSyntax identifier && !AtDataMemberSuffix())
+        {
+            var modifier = identifier.Identifier.Text;
+            if (modifier is "optional" or "required")
+            {
+                if (required != null) throw new ContractSyntaxException("Specify only one requiredness modifier.", span);
+                if (metadata.HasAttribute("DataMember"))
+                    throw new ContractSyntaxException("Use either a property modifier or an explicit DataMember attribute to set requiredness.", span);
+
+                required = modifier == "required";
+            }
+            else if (modifier is "named" or "inline")
+            {
+                if (hasUrlModifier) throw new ContractSyntaxException("Specify only one REST URL parameter modifier.", span);
+                if (metadata.HasAttribute("RestUrlParameter"))
+                    throw new ContractSyntaxException("Use either a REST URL parameter modifier or an explicit RestUrlParameter attribute.", span);
+
+                hasUrlModifier = true;
+                inlineUrl = modifier == "inline" ? ReadInlineUrlSequence(span) : null;
+                if (modifier == "named" && Current.IsKind(SyntaxKind.OpenParenToken))
+                    throw Error("Only inline URL parameters can specify a sequence.");
+
+                var mode = inlineUrl == null ? "Named" : "Inline";
+                var sequence = inlineUrl is { Sequence: > 0 } binding ? ", Sequence = " + binding.Sequence.ToString(CultureInfo.InvariantCulture) : string.Empty;
+                metadata.AddAttribute("RestUrlParameter",
+                    $"[global::CODE.Framework.Services.Contracts.RestUrlParameterAttribute(Mode = global::CODE.Framework.Services.Contracts.UrlParameterMode.{mode}{sequence})]");
+            }
+            else break;
+
+            span = Current.Span;
+            type = ReadDataType();
+        }
+
+        return (type, required ?? true, inlineUrl);
+    }
+
+    private (int Sequence, TextSpan Span) ReadInlineUrlSequence(TextSpan modifier)
+    {
+        if (!Accept(SyntaxKind.OpenParenToken)) return (0, modifier);
+        var token = Current;
+        if (!token.IsKind(SyntaxKind.NumericLiteralToken) || token.Value is not int sequence || sequence < 0)
+            throw Error("Expected a nonnegative integer inline URL sequence.");
+
+        Advance();
+        Expect(SyntaxKind.CloseParenToken, "')' after the inline URL sequence");
+        return (sequence, token.Span);
+    }
+
+    private static void ValidateInlineUrlParameters(List<DataMemberDefinition> members)
+    {
+        if (!members.Any(static member => member.InlineUrl != null)) return;
+
+        var positions = new List<(int Sequence, TextSpan Span)>();
+        var hasUnevaluatedAttribute = false;
+        foreach (var member in members)
+        {
+            if (member.InlineUrl is { } shorthand)
+            {
+                positions.Add(shorthand);
+                continue;
+            }
+
+            if (member.Metadata.RestUrlParameter is not { ArgumentList: { } arguments }) continue;
+            var mode = arguments.Arguments.FirstOrDefault(static argument => argument.NameEquals?.Name.Identifier.ValueText == "Mode")?.Expression;
+            var modeName = mode switch
+            {
+                MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+                IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+                _ => null
+            };
+            if (mode == null || modeName == "Named") continue;
+            var sequence = arguments.Arguments.FirstOrDefault(static argument => argument.NameEquals?.Name.Identifier.ValueText == "Sequence")?.Expression;
+            if (modeName != "Inline" || sequence is not (null or LiteralExpressionSyntax { Token.Value: int }))
+            {
+                hasUnevaluatedAttribute = true;
+                continue;
+            }
+
+            positions.Add((sequence is LiteralExpressionSyntax { Token.Value: int position } ? position : 0, member.NameSpan));
+        }
+
+        var expected = 0;
+        var previous = -1;
+        foreach (var (sequence, span) in positions.OrderBy(static entry => entry.Sequence))
+        {
+            if (sequence == previous) throw new ContractSyntaxException($"Inline URL sequence {sequence} is already assigned to another property.", span);
+            if (!hasUnevaluatedAttribute && sequence != expected)
+                throw new ContractSyntaxException($"Inline URL sequences must start at 0 and have no gaps. Expected {expected} before {sequence}.", span);
+
+            previous = sequence;
+            expected++;
+        }
     }
 
     private bool AtDataMemberSuffix() => Current.Kind() is SyntaxKind.EqualsToken or SyntaxKind.SemicolonToken;
@@ -507,9 +600,10 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         var attributes = new List<string>();
         var attributeNames = new HashSet<string>(StringComparer.Ordinal);
         List<(int Index, string Verb)>? restShortcuts = null;
+        AttributeSyntax? restUrlParameter = null;
         while (Current.IsKind(SyntaxKind.OpenBracketToken))
         {
-            var attribute = ReadAttributeList(attributeNames, out var restShortcut);
+            var attribute = ReadAttributeList(attributeNames, out var restShortcut, ref restUrlParameter);
             if (restShortcut != null)
             {
                 restShortcuts ??= [];
@@ -525,10 +619,10 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
                 if (trivia.Kind() is SyntaxKind.SingleLineDocumentationCommentTrivia or SyntaxKind.MultiLineDocumentationCommentTrivia)
                     csharpDocumentation += trivia.ToFullString();
 
-        return new DeclarationMetadata(documentation, csharpDocumentation, attributes, attributeNames, restShortcuts);
+        return new DeclarationMetadata(documentation, csharpDocumentation, attributes, attributeNames, restShortcuts, restUrlParameter);
     }
 
-    private string ReadAttributeList(HashSet<string> attributeNames, out string? restShortcut)
+    private string ReadAttributeList(HashSet<string> attributeNames, out string? restShortcut, ref AttributeSyntax? restUrlParameter)
     {
         var start = Current.SpanStart;
         var firstCommentIndex = _customCommentOffsets.Count;
@@ -573,7 +667,9 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
             {
                 var name = attribute.Name.GetLastToken().ValueText;
                 var suffix = "Attribute";
-                attributeNames.Add(name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.Ordinal) ? name.Substring(0, name.Length - suffix.Length) : name);
+                if (name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.Ordinal)) name = name.Substring(0, name.Length - suffix.Length);
+                attributeNames.Add(name);
+                if (name == "RestUrlParameter") restUrlParameter = attribute;
             }
         }
 
@@ -709,7 +805,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
     }
 
     internal sealed class DataMemberDefinition(string type, string name, string? initializer, string? typeReference, string? constructedType,
-        (string Name, int Position)? identifierDefault, TextSpan nameSpan, bool isRequired, DeclarationMetadata metadata)
+        (string Name, int Position)? identifierDefault, TextSpan nameSpan, bool isRequired, (int Sequence, TextSpan Span)? inlineUrl, DeclarationMetadata metadata)
     {
         internal string Type { get; } = type;
         internal string Name { get; } = name;
@@ -719,6 +815,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         internal (string Name, int Position)? IdentifierDefault { get; } = identifierDefault;
         internal TextSpan NameSpan { get; } = nameSpan;
         internal bool IsRequired { get; } = isRequired;
+        internal (int Sequence, TextSpan Span)? InlineUrl { get; } = inlineUrl;
         internal DeclarationMetadata Metadata { get; } = metadata;
     }
 
@@ -732,11 +829,12 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
     }
 
     internal sealed class DeclarationMetadata(ContractDocumentation documentation, string? csharpDocumentation, List<string> attributes, HashSet<string> attributeNames,
-        List<(int Index, string Verb)>? restShortcuts)
+        List<(int Index, string Verb)>? restShortcuts, AttributeSyntax? restUrlParameter)
     {
         internal ContractDocumentation Documentation { get; } = documentation;
         internal string? CSharpDocumentation { get; } = csharpDocumentation;
         internal IReadOnlyList<string> Attributes => attributes;
+        internal AttributeSyntax? RestUrlParameter { get; } = restUrlParameter;
 
         internal bool HasAttribute(string name) => attributeNames.Contains(name);
 

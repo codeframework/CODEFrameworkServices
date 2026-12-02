@@ -66,6 +66,17 @@
           }
         },
         {
+          "match": "\\b(inline)\\b[ \\t]*\\([ \\t]*(\\d\\w*)[ \\t]*\\)",
+          "captures": {
+            "1": { "name": "storage.modifier.codecontract" },
+            "2": { "name": "constant.numeric.codecontract" }
+          }
+        },
+        {
+          "name": "storage.modifier.codecontract",
+          "match": "\\b(?:named|inline)\\b(?=[ \\t]+(?![ \\t]*[=;]))"
+        },
+        {
           "match": "(@?[\\p{L}_][\\w.:@]*(?:<[^;={}]+>)?(?:\\?|\\[[,]*\\])*)[ \\t]+(@?[\\p{L}_]\\w*)(?=[ \\t]*[=;])",
           "captures": {
             "1": { "name": "storage.type.codecontract" },

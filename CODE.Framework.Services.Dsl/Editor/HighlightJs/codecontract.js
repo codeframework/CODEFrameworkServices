@@ -86,6 +86,8 @@ function codeContract(hljs) {
       attributes,
       { match: [/:[ \t]*/, propertyType], scope: { 2: "type" } },
       { match: [requiredness, space, propertyName], scope: { 1: "keyword", 3: "property" } },
+      { match: [/\binline\b/, /[ \t]*\([ \t]*/, /\d[\w]*/, /[ \t]*\)/], scope: { 1: "keyword", 3: "number" } },
+      { scope: "keyword", match: /\b(?:named|inline)\b(?=[ \t]+(?![ \t]*[=;]))/ },
       { match: [propertyType, space, propertyName], scope: { 1: "type", 3: "property" } },
       { scope: "property", match: propertyName },
       { scope: "keyword", match: requiredness },
