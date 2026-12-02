@@ -65,7 +65,7 @@ Place the optional `namespace MyCompany.Contracts` before the first declaration,
 
 Without braces, the operation list ends at the next `data` or `enum` declaration or at the end of the file.
 
-DSL keywords and documentation keys are case-sensitive. REST shortcuts and inferred verb prefixes are case-insensitive.
+REST verb keywords and inferred verb prefixes are case-insensitive. Other DSL keywords and documentation keys are case-sensitive.
 
 ```codecontract
 namespace MyCompany.Contracts
@@ -77,7 +77,7 @@ contract ICatalogService
     async FindItem(FindItemRequest);
     ItemResponse GetBySku(GetItemRequest);
     sync ItemResponse GetCachedItem(GetItemRequest);
-    [Get] >Ping(); -- Synchronous health check.
+    get >Ping(); -- Synchronous health check.
 }
 ```
 
@@ -87,7 +87,7 @@ contract ICatalogService
 | `async FindItem(FindItemRequest);` | `Task<FindItemResponse> FindItem(FindItemRequest request);` |
 | `ItemResponse GetBySku(GetItemRequest);` | `Task<ItemResponse> GetBySku(GetItemRequest request);` |
 | `sync ItemResponse GetCachedItem(GetItemRequest);` | `ItemResponse GetCachedItem(GetItemRequest request);` |
-| `[Get] >Ping();` | `PingResponse Ping(PingRequest request);` |
+| `get >Ping();` | `PingResponse Ping(PingRequest request);` |
 
 An omitted response or request type defaults to the operation name plus `Response` or `Request`. You can omit empty parentheses, including in a declaration with an explicit response type such as `ItemResponse GetItem;`. Both forms generate one request parameter. Put an explicit request type in parentheses. A declaration accepts one optional modifier. The default and `async` produce `Task<TResponse>`. Both `sync` and `>` produce a direct response. Operation names are emitted exactly as written.
 
@@ -117,19 +117,22 @@ Imports and aliases can also refer to DSL types elsewhere in the project. Put th
 
 ## REST verbs and C# attributes
 
-Use `[Get]`, `[Put]`, or another REST shortcut on an operation to select its verb explicitly. A shortcut goes in its own brackets and is case-insensitive. You can also use a full C# attribute to set the verb, route name, or authorization metadata.
+The generator matches the longest REST verb prefix in the operation's name, ignoring case. It uses the prefix for the HTTP method and the remaining text for the exposed REST name. The C# operation name and signature stay the same. For example, `GetCustomers();` exposes GET at `Customers`, and `PostOrPutItem();` exposes POST or PUT at `Item`. With no matching prefix, the default is POST and the REST name falls back to the C# method name. A name that consists entirely of a verb, such as `Get`, keeps that full name.
+
+Use a case-insensitive verb keyword such as `get` or `put` before the operation signature to select the HTTP method explicitly. Place it before or after the execution modifier, as in `get >Ping();` or `sync GET Ping();`. Use one verb keyword per operation. A name used on its own, as in `get();`, still declares an operation. Escape an unqualified response type that shares a verb name, as in `@Get`.
+
+Use `[Rest(...)]` to set the method, name, route, or authorization metadata. The generator fills in omitted `Method` and `Name` values on the same attribute. An explicit `Method` takes precedence over a verb keyword. Brackets are reserved for ordinary C# attributes, which can appear before the verb. A bracketed identifier such as `[Get]` resolves as a C# attribute.
 
 ```codecontract
-[Rest(Method = RestMethods.Get, Name = "item")]
-GetItem();
+[Rest(Name = "ListAllCustomers")]
+GetCustomers();
 
-[Post]
-SearchCatalog();
+post SearchCatalog();
 ```
 
-Without an explicit REST attribute or shortcut, the generator chooses the longest matching verb prefix, ignoring case. For example, `GetItem` maps to GET, `PostOrPutItem` maps to POST or PUT, and `SearchCatalog` maps to SEARCH. A name with no matching prefix maps to POST. Use explicit verbs for names such as `SearchCatalog` when your intended endpoint uses POST.
+This exposes GET at `ListAllCustomers` and POST at `Catalog`. For a published endpoint that used the full C# method name, write `[Rest(Name = null)]` to retain that name. Use `Name = ""` for the service root. A non-null `Route` still defines the route used by the ASP.NET Core host.
 
-The recognized shortcuts and prefixes are `Post`, `Get`, `Put`, `Delete`, `Head`, `Trace`, `Search`, `Connect`, `PropFind`, `PropPatch`, `Patch`, `Mkcol`, `Copy`, `Move`, `Lock`, `Unlock`, `Options`, and `PostOrPut`. This list describes generated metadata. Verify the chosen verb with the host, client, and any intermediaries that will serve it.
+The recognized verb keywords and prefixes are `post`, `get`, `put`, `delete`, `head`, `trace`, `search`, `connect`, `propfind`, `proppatch`, `patch`, `mkcol`, `copy`, `move`, `lock`, `unlock`, `options`, and `postorput`. This list describes generated metadata. Verify the chosen verb with the host, client, and any intermediaries that will serve it.
 
 Put ordinary C# attribute lists after the documentation keys and before the declaration. Common examples include `[StandardExceptionHandling]`, `[Obsolete]`, and `[AiTool(Title = "Look up item")]` on supported targets. The generator supplies `[ServiceContract]` and `[OperationContract]` unless already present. It imports the framework Contracts namespace and `System.ServiceModel`. Qualify other attribute and enum names when required. Put URL parameter attributes on request properties in DSL or C#.
 
@@ -145,7 +148,6 @@ description: |
 externalDocumentation:
   description: Catalog integration guide
   url: https://example.com/catalog
-[Get]
 GetItem();
 ```
 
@@ -240,17 +242,17 @@ If a C# type is named `optional`, `required`, `named`, or `inline`, prefix its n
 
 ### Bind request properties to the URL
 
-Use `named` for a query parameter and `inline` for a path segment. Either modifier can go before or after `optional` or `required`. Each emits a `RestUrlParameter` attribute. Unmarked properties use the host's default binding, which allows named query parameters on GET operations. Use explicit `named` when you want URL metadata, including for an operation that also accepts a request body.
+Use `named` for a query parameter and `inline` for a path segment. Each emits a `RestUrlParameter` attribute. Combine `named` with `optional` or `required` in either order. Inline parameters are required, so combining `inline` with `optional` in either order reports `CODESVC001`. You can combine `inline` with explicit `required` in either order. Unmarked properties use the host's default binding, which allows named query parameters on GET operations. Use explicit `named` when you want URL metadata, including for an operation that also accepts a request body.
 
 ```codecontract
 description: Selects and pages matching surveys.
 data GetSurveysRequest
 {
     description: Matches part of a survey name.
-    optional inline Search;
+    inline Search;
 
     description: Selects the lifecycle state.
-    inline(1) optional SurveyStatus Status = Unspecified;
+    inline(1) SurveyStatus Status = Unspecified;
 
     description: Skips the specified number of results.
     named optional int Offset;
@@ -262,7 +264,7 @@ enum SurveyStatus { Unspecified, Draft, Published }
 
 Inline positions within a declaration must be unique and contiguous, starting at zero. Write `inline` or `inline(0)` for the first segment and give every later segment an explicit position. The positions determine the URL order regardless of the order of the properties. Duplicate positions, a missing zero, or gaps are reported as `CODESVC001`.
 
-In this example, the host appends `/{Search}/{Status}` to the operation route and reads `Offset` from a query string such as `?Offset=20`. The `optional` modifier controls serialized member presence. Inline segments are still part of the route template.
+In this example, the host appends the required segments `/{Search}/{Status}` to the operation route and reads `Offset` from a query string such as `?Offset=20`.
 
 You can still write `[RestUrlParameter(...)]` directly. Use one form per property. When a declaration mixes shorthand and attributes, the generator includes inline attributes with a directly specified mode and a literal position (or the default position of zero). If it encounters a computed attribute value, it can still report duplicate known positions but leaves the gap check to declarations with fully known positions.
 
@@ -298,19 +300,19 @@ From the repository root on Windows, run the editor installer and reopen the edi
 
 Visual Studio and VS Code include support for TextMate grammars. The installer adds the `.codecontract` grammar and snippets to both editors, plus a theme mapping for Visual Studio. In VS Code it registers the files through a syntax-and-snippets package. This setup uses the editors' built-in support and needs no separate TextMate installation or runtime. CLI builds work independently of the editor setup.
 
-In a `.codecontract` file, use the editor's completion list (`Ctrl+Space` with standard shortcuts) for snippets such as `using`, `using-alias`, `using-static`, `data`, `enum`, `property`, `property-typed`, `property-data`, `property-list`, `property-guid`, `property-bool`, `property-datetime`, `property-bound`, `property-enum`, `optional`, `required`, and `response`. Use `property-url-named` and `property-url-inline` for REST URL properties. These completions insert DSL syntax with editable placeholders.
+In a `.codecontract` file, use the editor's completion list (`Ctrl+Space` with standard shortcuts) for snippets such as `using`, `using-alias`, `using-static`, `data`, `enum`, `property`, `property-typed`, `property-data`, `property-list`, `property-guid`, `property-bool`, `property-datetime`, `property-bound`, `property-enum`, `optional`, `required`, and `response`. Use `verb` to insert an explicit REST verb, and `property-url-named` or `property-url-inline` for REST URL properties. These completions insert DSL syntax with editable placeholders.
 
 Enter enum member names manually in `.codecontract` files. Typing `=` or `SurveyStatus.` does not open a list of enum members in the DSL. Normal C# IntelliSense can list the members of the generated enum when you use it in a `.cs` file.
 
 ## Highlight contract examples on the web
 
-Register `CODE.Framework.Services.Dsl/Editor/HighlightJs/codecontract.js` from the Services repository with highlight.js 11 to style `codecontract` code blocks. It recognizes imports, contracts and operations, REST shortcuts, C# attributes, data declarations and properties, enums and their members, comments, and Markdown in documentation values.
+Register `CODE.Framework.Services.Dsl/Editor/HighlightJs/codecontract.js` from the Services repository with highlight.js 11 to style `codecontract` code blocks. It recognizes imports, contracts and operations, REST verb keywords, C# attributes, data declarations and properties, enums and their members, comments, and Markdown in documentation values.
 
 On a web page that already loads highlight.js and a theme, serve `codecontract.js` and load it after highlight.js. The script registers the language before `highlightAll()` runs.
 
 ```html
 <pre><code class="language-codecontract">contract ISurveyService
-[Get] &gt;Ping;
+get &gt;Ping;
 GetSurveyTemplates;</code></pre>
 
 <script src="/js/codecontract.js"></script>

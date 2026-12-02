@@ -21,12 +21,10 @@ public class ContractGeneratorTests
         contract ISurveyService
         {
             description: Checks service availability and returns the running build version.
-            [Get]
-            sync PingResponse Ping(PingRequest);
+            get sync PingResponse Ping(PingRequest);
 
             description: Lists survey templates that match the supplied search and lifecycle criteria.
-            [Post]
-            GetSurveyTemplatesResponse GetSurveyTemplates(GetSurveyTemplatesRequest);
+            post GetSurveyTemplatesResponse GetSurveyTemplates(GetSurveyTemplatesRequest);
         }
         """;
 
@@ -81,11 +79,11 @@ public class ContractGeneratorTests
     }
 
     [Fact]
-    public void GeneratesEveryRestMethodFromCaseInsensitiveShortcutsAndPrefixes()
+    public void GeneratesEveryRestMethodFromCaseInsensitiveKeywordsAndPrefixes()
     {
         var methods = Enum.GetValues<RestMethods>();
         var operations = methods.SelectMany(method => new[] { method.ToString().ToLowerInvariant(), method.ToString().ToUpperInvariant() }
-            .Select((spelling, index) => $"[{spelling}] PingResponse {method}{index}(PingRequest);"));
+            .Select((spelling, index) => $"{spelling} PingResponse {method}{index}(PingRequest);"));
         var inferredOperations = methods.Select(method => $"PingResponse {method.ToString().ToLowerInvariant()}Items(PingRequest);");
         var input = new ContractText("Methods.codecontract", $"contract IRestMethods\n{{\n{string.Join("\n", operations.Concat(inferredOperations))}\n}}");
         var compilation = CreateCompilation("global using CODE.Framework.Services.Contracts;");
@@ -100,9 +98,12 @@ public class ContractGeneratorTests
         Assert.Equal(methods.Length * 3, contract.GetMethods().Length);
         foreach (var method in methods)
         {
-            Assert.Equal(method, contract.GetMethod($"{method}0").GetCustomAttribute<RestAttribute>().Method);
-            Assert.Equal(method, contract.GetMethod($"{method}1").GetCustomAttribute<RestAttribute>().Method);
-            Assert.Equal(method, contract.GetMethod($"{method.ToString().ToLowerInvariant()}Items").GetCustomAttribute<RestAttribute>().Method);
+            var lowerShortcut = contract.GetMethod($"{method}0").GetCustomAttribute<RestAttribute>();
+            var upperShortcut = contract.GetMethod($"{method}1").GetCustomAttribute<RestAttribute>();
+            var inferred = contract.GetMethod($"{method.ToString().ToLowerInvariant()}Items").GetCustomAttribute<RestAttribute>();
+            Assert.Equal((method, "0"), (lowerShortcut.Method, lowerShortcut.Name));
+            Assert.Equal((method, "1"), (upperShortcut.Method, upperShortcut.Name));
+            Assert.Equal((method, "Items"), (inferred.Method, inferred.Name));
         }
     }
 
@@ -110,12 +111,12 @@ public class ContractGeneratorTests
     [InlineData("Ping;", "PingResponse", "PingRequest", true, RestMethods.Post, null)]
     [InlineData("Ping();", "PingResponse", "PingRequest", true, RestMethods.Post, null)]
     [InlineData("PingResponse Ping(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Post, null)]
-    [InlineData("[post] Ping();", "PingResponse", "PingRequest", true, RestMethods.Post, null)]
-    [InlineData("[get] Ping();", "PingResponse", "PingRequest", true, RestMethods.Get, null)]
+    [InlineData("post Ping();", "PingResponse", "PingRequest", true, RestMethods.Post, null)]
+    [InlineData("gEt Ping();", "PingResponse", "PingRequest", true, RestMethods.Get, null)]
     [InlineData("async Ping();", "PingResponse", "PingRequest", true, RestMethods.Post, null)]
     [InlineData("sync Ping();", "PingResponse", "PingRequest", false, RestMethods.Post, null)]
-    [InlineData("[get] >Ping();", "PingResponse", "PingRequest", false, RestMethods.Get, null)]
-    [InlineData("[get] >Ping; -- Synchronous health check.", "PingResponse", "PingRequest", false, RestMethods.Get, null)]
+    [InlineData("GET >Ping();", "PingResponse", "PingRequest", false, RestMethods.Get, null)]
+    [InlineData("sync GeT Ping; -- Synchronous health check.", "PingResponse", "PingRequest", false, RestMethods.Get, null)]
     [InlineData("> OtherResponse Ping(OtherRequest);", "OtherResponse", "OtherRequest", false, RestMethods.Post, null)]
     [InlineData("OtherResponse Ping();", "OtherResponse", "PingRequest", true, RestMethods.Post, null)]
     [InlineData("OtherResponse Ping;", "OtherResponse", "PingRequest", true, RestMethods.Post, null)]
@@ -123,19 +124,36 @@ public class ContractGeneratorTests
     [InlineData("[Summary(\"Health check\")] Ping();", "PingResponse", "PingRequest", true, RestMethods.Post, null)]
     [InlineData("[Rest(Name = \"health\")] Ping();", "PingResponse", "PingRequest", true, RestMethods.Post, "health")]
     [InlineData("[Rest(Method = RestMethods.Put, Name = \"health\")] Ping();", "PingResponse", "PingRequest", true, RestMethods.Put, "health")]
-    [InlineData("PingResponse GetCustomers(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Get, null)]
-    [InlineData("PingResponse PutCustomer(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Put, null)]
-    [InlineData("PingResponse @getCustomers(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Get, null)]
-    [InlineData("[Post] PingResponse GetCustomers(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Post, null)]
-    [InlineData("[Rest(Name = \"customers\")] PingResponse GetCustomers(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Post, "customers")]
-    [InlineData("[Rest(Method = RestMethods.Patch)] PingResponse PutCustomer(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Patch, null)]
+    [InlineData("PingResponse Get(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Get, null)]
+    [InlineData("PingResponse GetCustomers(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Get, "Customers")]
+    [InlineData("PingResponse PutCustomer(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Put, "Customer")]
+    [InlineData("PingResponse @getCustomers(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Get, "Customers")]
+    [InlineData("post PingResponse GetCustomers(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Post, "Customers")]
+    [InlineData("[Rest(Name = \"ListAllCustomers\")] PingResponse GetCustomers(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Get, "ListAllCustomers")]
+    [InlineData("[Rest(Name = null)] PingResponse GetCustomers(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Get, null)]
+    [InlineData("[Rest(Name = \"\")] PingResponse GetCustomers(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Get, "")]
+    [InlineData("[Rest] PingResponse GetCustomers(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Get, "Customers")]
+    [InlineData("[Rest()] PingResponse GetCustomers(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Get, "Customers")]
+    [InlineData("[Rest(Method = RestMethods.Patch)] PingResponse PutCustomer(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Patch, "Customer")]
+    [InlineData("[Rest(Name = \"health\")] get Ping();", "PingResponse", "PingRequest", true, RestMethods.Get, "health")]
+    [InlineData("[Rest(Name = \"health\", Method = RestMethods.Head)] GET Ping();", "PingResponse", "PingRequest", true, RestMethods.Head, "health")]
+    [InlineData("[Get] Ping();", "PingResponse", "PingRequest", true, RestMethods.Post, null)]
+    [InlineData("post PingResponse get(PingRequest);", "PingResponse", "PingRequest", true, RestMethods.Post, null)]
+    [InlineData("get();", "getResponse", "getRequest", true, RestMethods.Get, null)]
+    [InlineData("@get Ping(PingRequest);", "get", "PingRequest", true, RestMethods.Post, null)]
     public void InfersOmittedOperationTypesAndSelectsTheRestMethod(string declaration, string responseType, string requestType, bool isAsync, RestMethods restMethod, string restName)
     {
         var input = new ContractText("Shortcuts.codecontract", $"contract IHealthService\n{{\n    {declaration}\n}}");
         var compilation = CreateCompilation($$"""
+            using System;
+
             namespace {{SurveyNamespace}};
             public class OtherRequest { }
             public class OtherResponse { }
+            public class GetAttribute : Attribute { }
+            public class get { }
+            public class getRequest { }
+            public class getResponse { }
             """);
         CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics);
 
@@ -156,14 +174,47 @@ public class ContractGeneratorTests
         Assert.Equal(restName, rest.Name);
     }
 
+    [Fact]
+    public void CompletesGroupedRestAttributesAndPreservesRouteAndAuthorization()
+    {
+        var input = new ContractText("Catalog.codecontract", """
+            description: Lists items in a catalog.
+            contract ICatalog
+            {
+                description: Returns the catalog.
+                [OperationContract, global::CODE.Framework.Services.Contracts.RestAttribute(
+                    Route = "catalog/{Page}", AuthorizationPolicy = "ReadCatalog" -- Existing route and policy.
+                ), Obsolete("Use the inventory API.")]
+                PingResponse GetCatalog(PingRequest);
+            }
+            """);
+
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
+        Assert.Empty(diagnostics);
+        using var assemblyStream = new MemoryStream();
+        var result = generated.Emit(assemblyStream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var contract = Assembly.Load(assemblyStream.ToArray()).GetType($"{SurveyNamespace}.ICatalog", throwOnError: true);
+        var operation = Assert.Single(contract.GetMethods());
+        var rest = operation.GetCustomAttribute<RestAttribute>();
+        Assert.Equal("GetCatalog", operation.Name);
+        Assert.Equal((RestMethods.Get, "Catalog"), (rest.Method, rest.Name));
+        Assert.Equal("catalog/{Page}", rest.Route);
+        Assert.Equal("ReadCatalog", rest.AuthorizationPolicy);
+        Assert.NotNull(operation.GetCustomAttribute<OperationContractAttribute>());
+        Assert.Equal("Use the inventory API.", operation.GetCustomAttribute<ObsoleteAttribute>().Message);
+    }
+
     [Theory]
-    [InlineData("[Get] Response Ping(Request, OtherRequest);", ",")]
-    [InlineData("[Get] Health.Ping();", "Health.Ping")]
-    [InlineData("[Get] Health.Ping;", "Health.Ping")]
-    [InlineData("[Get] sync >Ping();", ">")]
-    [InlineData("[Get] >async Ping();", "async")]
+    [InlineData("get Response Ping(Request, OtherRequest);", ",")]
+    [InlineData("get Health.Ping();", "Health.Ping")]
+    [InlineData("get Health.Ping;", "Health.Ping")]
+    [InlineData("get sync >Ping();", ">")]
+    [InlineData("get >async Ping();", "async")]
+    [InlineData("get PuT Ping();", "PuT")]
     [InlineData("[1] Response Ping(Request);", "[1]")]
-    [InlineData("[Get] Response Ping(Request)", "}")]
+    [InlineData("get Response Ping(Request)", "}")]
     public void ReportsInvalidSyntaxInTheContractFile(string operation, string offendingToken)
     {
         var input = new ContractText("Invalid.codecontract", $"contract Invalid\n{{\n    {operation}\n}}");
@@ -262,9 +313,9 @@ public class ContractGeneratorTests
 
     [Theory]
     [InlineData("---\nunknown: Syncs entries.\n---\ncontract IInvalid { }", "unknown")]
-    [InlineData("contract IInvalid\n{\n    ---\n    description: Text\n    ---\n    [Get] Response Ping(Request, OtherRequest);\n}", ",")]
-    [InlineData("contract IInvalid\n{\n    description: Text\n    [Get] Response Ping(Request, OtherRequest);\n}", ",")]
-    [InlineData("contract IInvalid\n{\n    description:\n      Text\n    [Get] Response Ping(Request, OtherRequest);\n}", ",")]
+    [InlineData("contract IInvalid\n{\n    ---\n    description: Text\n    ---\n    get Response Ping(Request, OtherRequest);\n}", ",")]
+    [InlineData("contract IInvalid\n{\n    description: Text\n    get Response Ping(Request, OtherRequest);\n}", ",")]
+    [InlineData("contract IInvalid\n{\n    description:\n      Text\n    get Response Ping(Request, OtherRequest);\n}", ",")]
     public void MapsDocumentationAndFollowingSyntaxErrorsBackToTheDsl(string text, string offendingToken)
     {
         var input = new ContractText("InvalidDocumentation.codecontract", text);
@@ -283,7 +334,7 @@ public class ContractGeneratorTests
             -- Header
             contract ICommentService -- The contract is unbraced.
             // Internal comment about the operation.
-            [Get]
+            get
               ------ Nothing to close.
             >Ping(); -- synchronous!
 
@@ -464,10 +515,10 @@ public class ContractGeneratorTests
                 named optional int PageSize = 50;
 
                 description: Selects a lifecycle state.
-                inline(1) optional SurveyStatus Status = Unspecified;
+                inline(1) required SurveyStatus Status = Unspecified;
 
                 description: Matches part of a name.
-                optional inline Search;
+                inline Search;
 
                 description: Identifies the linked entity.
                 named id EntityId;
@@ -494,7 +545,9 @@ public class ContractGeneratorTests
         Assert.Equal(Guid.Empty, request.GetProperty("EntityId").GetValue(instance));
         Assert.Null(request.GetProperty("Content").GetCustomAttribute<RestUrlParameterAttribute>());
         Assert.True(request.GetProperty("EntityId").GetCustomAttribute<DataMemberAttribute>().IsRequired);
-        foreach (var name in new[] { "Offset", "PageSize", "Search", "Status" })
+        Assert.True(request.GetProperty("Search").GetCustomAttribute<DataMemberAttribute>().IsRequired);
+        Assert.True(request.GetProperty("Status").GetCustomAttribute<DataMemberAttribute>().IsRequired);
+        foreach (var name in new[] { "Offset", "PageSize" })
             Assert.False(request.GetProperty(name).GetCustomAttribute<DataMemberAttribute>().IsRequired);
 
         Assert.Equal(UrlParameterMode.Named, request.GetProperty("Offset").GetCustomAttribute<RestUrlParameterAttribute>().Mode);
@@ -533,6 +586,10 @@ public class ContractGeneratorTests
     [InlineData("named inline Query;", "inline", "one REST URL")]
     [InlineData("[RestUrlParameter] named Query;", "named", "explicit RestUrlParameter")]
     [InlineData("named optional required Query;", "required", "one requiredness")]
+    [InlineData("optional inline Search;", "inline", "Inline URL parameters cannot be optional")]
+    [InlineData("inline optional Search;", "optional", "Inline URL parameters cannot be optional")]
+    [InlineData("optional inline(0) int Id;", "inline", "Inline URL parameters cannot be optional")]
+    [InlineData("inline Search; inline(1) optional int Id;", "optional", "Inline URL parameters cannot be optional")]
     public void ReportsInvalidInlineUrlSequencesAndConflictingModifiers(string properties, string token, string message)
     {
         var input = new ContractText("Surveys.codecontract", $"data Request {{ {properties} }}");
@@ -872,8 +929,8 @@ public class ContractGeneratorTests
     {
         var input = new ContractText("Search.codecontract", """
             contract ISearchService
-            [Get] data Find(FindRequest);
-            [Post] Update;
+            get data Find(FindRequest);
+            post Update;
 
             description: Filters matching items.
             [Get]

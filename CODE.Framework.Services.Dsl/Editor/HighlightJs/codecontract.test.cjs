@@ -27,23 +27,28 @@ test("highlights the sample contract and its shorthand and typed operations", ()
   assert.match(html, /<span class="hljs-title function_">DeleteCustomer<\/span>;[\s\S]*<span class="hljs-title class_">SampleCustomerSearchCriteria<\/span>/);
 });
 
-test("highlights every REST shortcut case-insensitively and colors ordinary attributes", () => {
+test("highlights case-insensitive REST keywords and ordinary attributes", () => {
   const verbs = [
     "Post", "Get", "Put", "Delete", "Head", "Trace", "Search", "Connect", "PropFind", "PropPatch",
     "Patch", "Mkcol", "Copy", "Move", "Lock", "Unlock", "Options", "PostOrPut",
   ];
-  const operations = verbs.map((verb, index) => `[${verb.toUpperCase()}] Operation${index};`);
+  const spellings = verbs.map((verb, index) => index % 2 === 0 ? verb.toUpperCase() : verb);
+  const operations = spellings.map((verb, index) => verb + " Operation" + index + ";");
   const source = [
     "namespace Sample.Contracts",
     "[StandardExceptionHandling]",
     "contract ITest {",
     ...operations,
+    "get();",
+    "[Get] Find();",
     '[Rest(Method = RestMethods.Get, Name = "https://example.test/a--b")] sync Ping(); // ordinary comment',
     String.raw`[Obsolete(@"A ""quoted"" // phrase with \\")] async Load(); \\ backslash comment`,
     "}",
   ].join("\n");
   const html = highlight(source);
-  for (const verb of verbs) assert.ok(html.includes(`<span class="hljs-literal">${verb.toUpperCase()}</span>`));
+  for (const verb of spellings) assert.ok(html.includes('<span class="hljs-keyword">' + verb + "</span>"));
+  assert.match(html, /<span class="hljs-title function_">get<\/span>\(\)/);
+  assert.match(html, /<span class="hljs-title">Get<\/span>\]/);
   assert.match(html, /<span class="hljs-keyword">namespace<\/span> <span class="hljs-title">Sample\.Contracts<\/span>/);
   assert.match(html, /<span class="hljs-title">StandardExceptionHandling<\/span>/);
   assert.match(html, /<span class="hljs-type">RestMethods<\/span>\.<span class="hljs-literal">Get<\/span>/);
@@ -66,7 +71,7 @@ test("keeps comment markers within documentation and resumes highlighting at the
     "  description:",
     String.raw`    Guide \\ reference`,
     "  url: https://example.test/a--b",
-    "[Get] Lookup;",
+    "get Lookup;",
     "description:",
     "  Inline examples can include //.",
     "  summary: Begins a different field",
@@ -129,7 +134,7 @@ test("highlights consecutive brace-free data and contract declarations", () => {
     "data Details;",
     "data EmptyRequest",
     "contract ISearch",
-    "[Get] Find;",
+    "get Find;",
     "data FindResponse : BaseServiceResponse",
     "required int Count = 0;",
   ].join("\n"));
@@ -143,7 +148,7 @@ test("highlights consecutive brace-free data and contract declarations", () => {
   assert.match(html, /<span class="hljs-type">Guid<\/span> <span class="hljs-property">CustomerId<\/span> = <span class="hljs-literal">&#x27;&#x27;<\/span>/);
   assert.match(html, /<span class="hljs-property">Separator<\/span> = <span class="hljs-string">&#x27;\|&#x27;<\/span>/);
   assert.match(html, /<span class="hljs-property">Notes<\/span>;/);
-  assert.match(html, /<span class="hljs-literal">Get<\/span>\] <span class="hljs-title function_">Find<\/span>;/);
+  assert.match(html, /<span class="hljs-keyword">get<\/span> <span class="hljs-title function_">Find<\/span>;/);
   assert.match(html, /<span class="hljs-property">Count<\/span> = <span class="hljs-number">0<\/span>;/);
 });
 
@@ -164,7 +169,7 @@ test("highlights Boolean and DateTime aliases in data properties", () => {
 });
 
 test("highlights REST URL modifiers and inline positions", () => {
-  const html = highlight("data Request\n{\n  optional named int Offset;\n  named optional Query;\n  inline Search;\n  inline(1) optional SurveyStatus Status;\n  named;\n}");
+  const html = highlight("data Request\n{\n  optional named int Offset;\n  named optional Query;\n  inline Search;\n  inline(1) required SurveyStatus Status;\n  named;\n}");
   assert.match(html, /hljs-keyword">optional<\/span> <span class="hljs-keyword">named<\/span> <span class="hljs-type">int<\/span>/);
   assert.match(html, /hljs-keyword">named<\/span> <span class="hljs-keyword">optional<\/span> <span class="hljs-property">Query<\/span>/);
   assert.match(html, /hljs-keyword">inline<\/span> <span class="hljs-property">Search<\/span>/);

@@ -5,10 +5,10 @@ function codeContract(hljs) {
   const attributeName = `${identifier.source}(?:(?:::|\\.)${identifier.source})*`;
   const space = /[ \t]+/;
   const operationEnd = /(?=[ \t]*[(;])/;
-  const restVerbs = new Set([
+  const restVerbs = [
     "post", "get", "put", "delete", "head", "trace", "search", "connect", "propfind",
     "proppatch", "patch", "mkcol", "copy", "move", "lock", "unlock", "options", "postorput",
-  ]);
+  ].join("|").replace(/[a-z]/g, letter => "[" + letter + letter.toUpperCase() + "]");
   const comments = [hljs.COMMENT(/--|\/\/|\\\\/, /$/), hljs.C_BLOCK_COMMENT_MODE];
   const markdown = [
     { scope: "code", match: /(`+)[^`\r\n]+\1/ },
@@ -122,13 +122,6 @@ function codeContract(hljs) {
     contains: [
       ...documentation,
       ...comments,
-      {
-        match: [/\[[ \t]*/, /[a-zA-Z]+/, /[ \t]*\]/],
-        scope: { 2: "literal" },
-        "on:begin": (match, response) => {
-          if (!restVerbs.has(match[2].toLowerCase())) response.ignoreMatch();
-        },
-      },
       attributes,
       {
         begin: /\busing\b/, beginScope: "keyword", end: /;/,
@@ -144,6 +137,7 @@ function codeContract(hljs) {
       data,
       enumDeclaration,
       { scope: "keyword", match: /\b(?:async|sync)\b|>/ },
+      { scope: "keyword", match: "\\b(?:" + restVerbs + ")\\b(?=[ \\t]*>|[ \\t]+@?[\\p{L}_])" },
       { match: [qualifiedName, space, hljs.regex.concat(identifier, operationEnd)], scope: { 1: "type", 3: "title.function" } },
       { scope: "title.function", match: hljs.regex.concat(identifier, operationEnd) },
       { begin: /\(/, end: /\)/, contains: [...comments, { scope: "type", match: qualifiedName }] },

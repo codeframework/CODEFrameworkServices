@@ -8,7 +8,7 @@ Run the commands from the Services repository root with the .NET 10 SDK. The qui
 dotnet build Sample.Contracts -p:EmitCompilerGeneratedFiles=true
 ```
 
-`Sample.Contracts/ISampleDslService.codecontract` illustrates shorthand, a synchronous ping, shared message types, Markdown descriptions, and inferred REST verbs. The data classes show required and optional properties, an empty GUID default, the unqualified enum default `NameAscending`, a nested property with a fresh default instance, and a `Customer[]` property that generates a list.
+`Sample.Contracts/ISampleDslService.codecontract` illustrates shorthand, a synchronous ping, shared message types, Markdown descriptions, and inferred REST verbs and names. For example, `GetCustomers` exposes GET at `Customers` when hosted over REST. The data classes show required and optional properties, an empty GUID default, the unqualified enum default `NameAscending`, a nested property with a fresh default instance, and a `Customer[]` property that generates a list.
 
 The companion `Sample.Services.Implementation/SampleDslService.cs` is an implementation skeleton whose methods throw `NotImplementedException`. The supplied web host registers the working `CustomerService` and `UserService`. Use the [DSL quickstart](Quickstart.md) to add and run a fully implemented DSL service.
 

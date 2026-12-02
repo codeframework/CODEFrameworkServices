@@ -49,9 +49,9 @@
     "body": ">${1:Ping};",
     "description": "Declare a synchronous operation using >."
   },
-  "REST shortcut": {
+  "REST verb keyword": {
     "prefix": "verb",
-    "body": "[${1:Get}]",
+    "body": "${1:get} ${2:Search};",
     "description": "Select a REST verb explicitly."
   },
   "REST attribute": {

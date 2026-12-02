@@ -292,6 +292,9 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
             }
             else break;
 
+            if (required == false && inlineUrl != null)
+                throw new ContractSyntaxException("Inline URL parameters cannot be optional.", span);
+
             span = Current.Span;
             type = ReadDataType();
         }
@@ -542,14 +545,26 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
 
     private OperationDefinition ParseOperation(DeclarationMetadata metadata)
     {
-        metadata.ApplyRestShortcuts();
         var isAsync = true;
-        var modifier = Current.Text;
-        if (modifier is "async" or "sync" or ">")
+        var hasExecutionModifier = false;
+        string? explicitVerb = null;
+        while (true)
         {
-            isAsync = modifier == "async";
+            var modifier = Current.Text;
+            if (modifier is "async" or "sync" or ">")
+            {
+                if (hasExecutionModifier) throw Error("Specify only one execution modifier.");
+                isAsync = modifier == "async";
+                hasExecutionModifier = true;
+            }
+            else if (RestVerbs.TryGetValue(modifier, out var verb) && IsRestVerbModifier())
+            {
+                if (explicitVerb != null) throw Error("Specify only one REST verb keyword.");
+                explicitVerb = verb;
+            }
+            else break;
+
             Advance();
-            if (Current.Text is "async" or "sync" or ">") throw Error("Specify only one operation modifier.");
         }
 
         var nameToken = Current;
@@ -580,10 +595,26 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
 
         Expect(SyntaxKind.SemicolonToken, "';'");
 
-        if (!metadata.HasAttribute("Rest"))
-            metadata.AddAttribute("Rest", FormatRestAttribute(InferRestVerb(nameToken.ValueText)));
+        var operationName = nameToken.ValueText;
+        var prefix = FindRestPrefix(operationName);
+        var restName = prefix != null && operationName.Length > prefix.Length ? operationName.Substring(prefix.Length) : null;
+        metadata.ApplyRestDefaults(explicitVerb ?? prefix ?? "Post", restName);
 
         return new OperationDefinition(name, isAsync, request ?? $"{name}Request", response, metadata);
+    }
+
+    private bool IsRestVerbModifier()
+    {
+        var tokens = TokenizeAt(Current.Span.End);
+        try
+        {
+            Advance(ref tokens, commentOffsets: null);
+            return tokens.Current.Kind() is SyntaxKind.IdentifierToken or SyntaxKind.GreaterThanToken;
+        }
+        finally
+        {
+            tokens.Dispose();
+        }
     }
 
     private DeclarationMetadata ReadMetadata()
@@ -599,17 +630,12 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         var leadingTrivia = Current.LeadingTrivia;
         var attributes = new List<string>();
         var attributeNames = new HashSet<string>(StringComparer.Ordinal);
-        List<(int Index, string Verb)>? restShortcuts = null;
+        (int Index, AttributeSyntax Attribute)? rest = null;
         AttributeSyntax? restUrlParameter = null;
         while (Current.IsKind(SyntaxKind.OpenBracketToken))
         {
-            var attribute = ReadAttributeList(attributeNames, out var restShortcut, ref restUrlParameter);
-            if (restShortcut != null)
-            {
-                restShortcuts ??= [];
-                restShortcuts.Add((attributes.Count, restShortcut));
-            }
-
+            var attribute = ReadAttributeList(attributeNames, out var restAttribute, ref restUrlParameter);
+            if (restAttribute != null && rest == null) rest = (attributes.Count, restAttribute);
             attributes.Add(attribute);
         }
 
@@ -619,35 +645,26 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
                 if (trivia.Kind() is SyntaxKind.SingleLineDocumentationCommentTrivia or SyntaxKind.MultiLineDocumentationCommentTrivia)
                     csharpDocumentation += trivia.ToFullString();
 
-        return new DeclarationMetadata(documentation, csharpDocumentation, attributes, attributeNames, restShortcuts, restUrlParameter);
+        return new DeclarationMetadata(documentation, csharpDocumentation, attributes, attributeNames, rest, restUrlParameter);
     }
 
-    private string ReadAttributeList(HashSet<string> attributeNames, out string? restShortcut, ref AttributeSyntax? restUrlParameter)
+    private string ReadAttributeList(HashSet<string> attributeNames, out AttributeSyntax? restAttribute, ref AttributeSyntax? restUrlParameter)
     {
+        restAttribute = null;
         var start = Current.SpanStart;
         var firstCommentIndex = _customCommentOffsets.Count;
         Advance();
-        var first = Current.Text;
         var depth = 1;
-        var tokenCount = 0;
         while (true)
         {
             if (Current.IsKind(SyntaxKind.EndOfFileToken)) throw Error("Expected ']' to close the attribute list.");
             if (Current.IsKind(SyntaxKind.OpenBracketToken)) depth++;
             if (Current.IsKind(SyntaxKind.CloseBracketToken) && --depth == 0) break;
-            tokenCount++;
             Advance();
         }
 
         var attributeText = ReadCSharpText(start, Current.Span.End, firstCommentIndex);
         Advance();
-        if (tokenCount == 1 && RestVerbs.TryGetValue(first, out restShortcut))
-        {
-            attributeNames.Add(first);
-            return attributeText;
-        }
-
-        restShortcut = null;
         var parsed = SyntaxFactory.ParseMemberDeclaration(attributeText + " interface IContract { }");
         var diagnostic = parsed?.GetDiagnostics().FirstOrDefault(item => item.Severity == DiagnosticSeverity.Error);
         if (diagnostic != null)
@@ -669,6 +686,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
                 var suffix = "Attribute";
                 if (name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.Ordinal)) name = name.Substring(0, name.Length - suffix.Length);
                 attributeNames.Add(name);
+                if (name == "Rest") restAttribute ??= attribute;
                 if (name == "RestUrlParameter") restUrlParameter = attribute;
             }
         }
@@ -692,14 +710,22 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         return converted.ToString();
     }
 
-    private static string FormatRestAttribute(string verb) => $"[global::CODE.Framework.Services.Contracts.RestAttribute(Method = global::CODE.Framework.Services.Contracts.RestMethods.{verb})]";
+    private static string FormatRestAttribute(string verb, string? name) => $"[global::CODE.Framework.Services.Contracts.RestAttribute({FormatRestArguments(verb, name)})]";
 
-    private static string InferRestVerb(string operationName)
+    private static string FormatRestArguments(string? verb, string? name)
+    {
+        var method = verb == null ? string.Empty : $"Method = global::CODE.Framework.Services.Contracts.RestMethods.{verb}";
+        if (name == null) return method;
+        var nameArgument = "Name = " + SymbolDisplay.FormatLiteral(name, quote: true);
+        return verb == null ? nameArgument : method + ", " + nameArgument;
+    }
+
+    private static string? FindRestPrefix(string operationName)
     {
         foreach (var prefix in RestPrefixes)
             if (operationName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return prefix;
 
-        return "Post";
+        return null;
     }
 
     private string ReadQualifiedName()
@@ -829,7 +855,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
     }
 
     internal sealed class DeclarationMetadata(ContractDocumentation documentation, string? csharpDocumentation, List<string> attributes, HashSet<string> attributeNames,
-        List<(int Index, string Verb)>? restShortcuts, AttributeSyntax? restUrlParameter)
+        (int Index, AttributeSyntax Attribute)? rest, AttributeSyntax? restUrlParameter)
     {
         internal ContractDocumentation Documentation { get; } = documentation;
         internal string? CSharpDocumentation { get; } = csharpDocumentation;
@@ -838,13 +864,20 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
 
         internal bool HasAttribute(string name) => attributeNames.Contains(name);
 
-        internal void ApplyRestShortcuts()
+        internal void ApplyRestDefaults(string verb, string? name)
         {
-            if (restShortcuts == null) return;
-            foreach (var (index, verb) in restShortcuts)
-                attributes[index] = FormatRestAttribute(verb);
-
-            attributeNames.Add("Rest");
+            if (rest is { } explicitRest)
+            {
+                var arguments = explicitRest.Attribute.ArgumentList;
+                var hasMethod = arguments?.Arguments.Any(static argument => argument.NameEquals?.Name.Identifier.ValueText == "Method") == true;
+                var hasName = arguments?.Arguments.Any(static argument => argument.NameEquals?.Name.Identifier.ValueText == "Name") == true;
+                var defaults = FormatRestArguments(hasMethod ? null : verb, hasName ? null : name);
+                if (defaults.Length > 0)
+                    attributes[explicitRest.Index] = arguments == null
+                        ? attributes[explicitRest.Index].Insert(explicitRest.Attribute.Name.Span.End, "(" + defaults + ")")
+                        : attributes[explicitRest.Index].Insert(arguments.CloseParenToken.SpanStart, (arguments.Arguments.Count > 0 ? ", " : string.Empty) + defaults);
+            }
+            else AddAttribute("Rest", FormatRestAttribute(verb, name));
         }
 
         internal void AddAttribute(string name, string attribute)

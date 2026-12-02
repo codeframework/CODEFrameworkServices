@@ -18,11 +18,11 @@ contract ICatalogService
 
 summary: Looks up an item by SKU.
 description: Returns the display name for the requested SKU.
-[Rest(Method = RestMethods.Get, Name = "item")]
+[Rest(Name = "item")]
 GetItem;
 ```
 
-The generator emits `Task<GetItemResponse> GetItem(GetItemRequest request)`. The operation name stays `GetItem`.
+The generator emits `Task<GetItemResponse> GetItem(GetItemRequest request)`. The `Get` prefix selects GET, and `Name = "item"` sets the REST name to `item`. The C# operation name stays `GetItem`.
 
 ## 2. Define the messages and implement the operation
 

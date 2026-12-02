@@ -6,7 +6,7 @@ contract ISampleDslService
 {
 	--- Standard PING feature all our services have -------------------------------------
 	description: Checks service availability and returns the --running-- build `version`.
-	[Get] >Ping(); -- synchronous!
+	get >Ping(); -- synchronous!
 
 	--- CUSTOMER OPERATIONS -------------------------------------------------------------
 	description:

@@ -45,6 +45,6 @@ The framework also supplies `PingRequest` and `PingResponse`. Expose a ping oper
 ## Move an existing contract to the DSL
 
 1. Keep the interface name, namespace, message types, and operation names. Use `sync` or `>` for existing synchronous operations.
-2. Carry over explicit REST verbs, operation names, authorization settings, and documentation attributes. Preserve an existing effective POST even when an operation name would cause the DSL to infer another verb.
+2. Carry over the effective REST verb and exposed name, along with routes, authorization settings, and documentation attributes. Set `Method` explicitly when inference would change the verb. Set `Name = null` to keep the full C# method name as the REST name when the DSL would trim a prefix.
 3. Keep request and response classes in C# with their existing members and URL annotations. Remove the handwritten interface after the DSL declares the equivalent interface.
 4. Compare generated signatures and metadata with the old declaration. Exercise the existing URL, verb, request and response JSON, and authorization behavior using representative callers.

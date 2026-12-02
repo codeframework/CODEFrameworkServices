@@ -5,7 +5,6 @@
   "patterns": [
     { "include": "#documentation-fields" },
     { "include": "#comments" },
-    { "include": "#rest-shortcut" },
     { "include": "#attributes" },
     { "include": "#data" },
     { "include": "#enum" },
@@ -164,6 +163,10 @@
           "match": "\\bsync\\b|>"
         },
         {
+          "name": "storage.modifier.codecontract",
+          "match": "\\b(?i:post|get|put|delete|head|trace|search|connect|propfind|proppatch|patch|mkcol|copy|move|lock|unlock|options|postorput)\\b(?=[ \\t]*>|[ \\t]+@?[\\p{L}_])"
+        },
+        {
           "match": "(@?[\\p{L}_][\\w]*(?:\\.@?[\\p{L}_][\\w]*)*)[ \\t]+(@?[\\p{L}_][\\w]*)(?=[ \\t]*[(;])",
           "captures": {
             "1": { "name": "storage.type.codecontract" },
@@ -197,15 +200,6 @@
           "match": "[{};]"
         }
       ]
-    },
-    "rest-shortcut": {
-      "name": "meta.attribute.rest.codecontract",
-      "match": "(\\[)[ \\t]*(?i:(Post|Get|Put|Delete|Head|Trace|Search|Connect|PropFind|PropPatch|Patch|Mkcol|Copy|Move|Lock|Unlock|Options|PostOrPut))[ \\t]*(\\])",
-      "captures": {
-        "1": { "name": "punctuation.definition.attribute.begin.codecontract" },
-        "2": { "name": "constant.language.rest-method.codecontract" },
-        "3": { "name": "punctuation.definition.attribute.end.codecontract" }
-      }
     },
     "attributes": {
       "name": "meta.attribute.codecontract",
