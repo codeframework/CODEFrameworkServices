@@ -11,8 +11,8 @@
 		<PackageIconUrl>http://www.codemag.com/Images/Logos/CodeFramework_Small.png</PackageIconUrl>
 		<PackageIcon>CODEFrameworkLogoSmall.png</PackageIcon>
 		<PackageProjectUrl>https://codeframework.io</PackageProjectUrl>
-		<AssemblyVersion>2.4.4.0</AssemblyVersion>
-		<FileVersion>2.4.4.0</FileVersion>
-		<Version>2.4.4</Version>
+		<AssemblyVersion>2.4.5.0</AssemblyVersion>
+		<FileVersion>2.4.5.0</FileVersion>
+		<Version>2.4.5</Version>
 	</PropertyGroup>
 </Project>

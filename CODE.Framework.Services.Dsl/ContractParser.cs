@@ -14,6 +14,7 @@ namespace CODE.Framework.Services.Dsl;
 internal sealed class ContractParser(SourceText source, string text, CancellationToken cancellationToken) : IDisposable
 {
     private const string GuidTypeName = "global::System.Guid";
+    private const string SaveRestPrefix = "Save";
     private static readonly NameSyntax GuidPropertyType = SyntaxFactory.ParseName(GuidTypeName);
     private static readonly NameSyntax DateTimePropertyType = SyntaxFactory.ParseName("global::System.DateTime");
     private static readonly PredefinedTypeSyntax BooleanPropertyType = SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.BoolKeyword));
@@ -27,7 +28,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
     };
     private static readonly IReadOnlyDictionary<string, string> RestVerbs = new[] { "Post", "Get", "Put", "Delete", "Head", "Trace", "Search", "Connect", "PropFind", "PropPatch", "Patch", "Mkcol", "Copy", "Move", "Lock", "Unlock", "Options", "PostOrPut" }.ToDictionary(verb => verb, StringComparer.OrdinalIgnoreCase);
 
-    private static readonly string[] RestPrefixes = RestVerbs.Keys.OrderByDescending(verb => verb.Length).ToArray();
+    private static readonly string[] RestPrefixes = RestVerbs.Keys.Append(SaveRestPrefix).OrderByDescending(prefix => prefix.Length).ToArray();
 
     private readonly List<int> _customCommentOffsets = [];
     private IEnumerator<SyntaxToken> _tokens = SyntaxFactory.ParseTokens(text).GetEnumerator();
@@ -717,7 +718,8 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         var operationName = nameToken.ValueText;
         var prefix = FindRestPrefix(operationName);
         var restName = prefix != null && operationName.Length > prefix.Length ? operationName.Substring(prefix.Length) : null;
-        metadata.ApplyRestDefaults(explicitVerb ?? prefix ?? "Post", restName);
+        var inferredVerb = prefix == SaveRestPrefix ? "Put" : prefix ?? "Post";
+        metadata.ApplyRestDefaults(explicitVerb ?? inferredVerb, restName);
 
         return new OperationDefinition(name, isAsync, request, response, metadata);
     }
