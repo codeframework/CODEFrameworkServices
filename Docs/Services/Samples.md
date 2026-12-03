@@ -8,9 +8,9 @@ Run the commands from the Services repository root with the .NET 10 SDK. The qui
 dotnet build Sample.Contracts -p:EmitCompilerGeneratedFiles=true
 ```
 
-`Sample.Contracts/ISampleDslService.codecontract` illustrates shorthand, a synchronous ping, shared message types, Markdown descriptions, and inferred REST verbs and names. For example, `GetCustomers` exposes GET at `Customers` when hosted over REST. The data classes show required and optional properties, an empty GUID default, the unqualified enum default `NameAscending`, a nested property with a fresh default instance, and a `Customer[]` property that generates a list.
+`Sample.Contracts/ISampleDslService.codecontract` illustrates shorthand, a synchronous ping, shared message types, Markdown descriptions, and inferred REST verbs and names. Its data classes show versioned and optional properties, a nested property with a fresh default instance, an unqualified enum default, and a `CustomerInformation[]` property that generates a list.
 
-The companion `Sample.Services.Implementation/SampleDslService.cs` is an implementation skeleton whose methods throw `NotImplementedException`. The supplied web host registers the working `CustomerService` and `UserService`. Use the [DSL quickstart](Quickstart.md) to add and run a fully implemented DSL service.
+The companion `Sample.Services.Implementation/SampleDslService.cs` implements the contract with hardcoded demo data. `Sample.Web` hosts it alongside `CustomerService` and `UserService`. Use the [DSL quickstart](Quickstart.md) to add your own service.
 
 ## Try REST, OpenAPI, and API-key validation
 
@@ -18,7 +18,11 @@ The companion `Sample.Services.Implementation/SampleDslService.cs` is an impleme
 dotnet run --project Sample.Web --no-launch-profile --urls http://localhost:5008
 ```
 
-With the host running, open `http://localhost:5008/swagger` in a browser. The raw OpenAPI document is at `/openapi.json`. In a second terminal, run the following.
+With the host running, open `http://localhost:5008/swagger` in a browser. The raw OpenAPI document is at `/openapi.json`.
+
+In Swagger UI, expand **SampleDslService** and try `GET /api/dsl/Customers`. Use a returned ID with `GET /api/dsl/Customer/{Id}`. `POST /api/dsl/Customer` and `PUT /api/dsl/Customer` both return a fixed demo customer ID. DELETE simulates removal of a known customer. The demo data stays fixed across calls, and the DSL routes are open for local testing.
+
+To try API-key validation on the separate customer service, run the following in a second terminal.
 
 ```powershell
 curl.exe -i http://localhost:5008/api/customers

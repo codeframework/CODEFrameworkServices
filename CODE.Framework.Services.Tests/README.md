@@ -14,7 +14,7 @@ After restoring the solution, run `./CODE.Framework.Services.Tests/Test-DslPacka
 
 The generator tests also compare inline request and response types with standalone declarations and check custom class names, metadata, base types before or after inline bodies, and invalid inline syntax. Tests for versioned properties verify optional serialization, the generated XML summary, and OpenAPI descriptions for query parameters and schemas.
 
-REST inference tests include the case-insensitive `Save` prefix, its PUT default, route trimming, and explicit overrides.
+REST inference tests include the case-insensitive `Save` prefix, its `PostOrPut` default, route trimming, and explicit overrides. The HTTP fixture exercises both verbs at the same URL, the typed clients' POST default, and the two OpenAPI operations.
 
 To test the highlight.js grammar from the repository root, use Node.js 20 or later. Install highlight.js into the ignored build folder and run the Node tests.
 

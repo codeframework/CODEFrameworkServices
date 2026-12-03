@@ -6,7 +6,7 @@ builder.Services.AddHostedServices(config =>
     config.Services.Clear();
 
     // This is an example of configuring hosted services in code. This can also be done in appsettings.json
-    // The two services hosted in this API example deliberately set a variety of options for demonstration purposes.
+    // The sample services use a variety of options for demonstration purposes.
     config.Services.AddRange(
     [
         new() {
@@ -44,6 +44,12 @@ builder.Services.AddHostedServices(config =>
 
                 return Task.FromResult(true);
             }
+        },
+        new()
+        {
+            ServiceType = typeof(SampleDslService),
+            RouteBasePath = "/api/dsl",
+            JsonFormatMode = JsonFormatModes.CamelCase
         }
     ]);
 

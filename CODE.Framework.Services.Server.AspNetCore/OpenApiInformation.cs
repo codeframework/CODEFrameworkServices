@@ -56,6 +56,8 @@ public class OpenApiPathInfo
     public List<OpenApiNamedOperationParameter> NamedParameters { get; } = [];
 
     public List<OpenApiPositionalOperationParameter> PositionalParameters { get; } = [];
+
+    internal bool RouteIncludesPositionalParameters { get; set; }
     
     public OpenApiPayload Payload { get; set; }
 
@@ -445,26 +447,15 @@ public class PathJsonConverter : JsonConverter<Dictionary<string, OpenApiPathInf
         throw new NotImplementedException();
     }
 
-    private string GetRouteFromOpenApiInfo(string route, List<OpenApiPositionalOperationParameter> positionalParameters, List<OpenApiNamedOperationParameter> namedParameters)
+    private static string GetRouteFromOpenApiInfo(string route, OpenApiPathInfo path)
     {
         if (route.IndexOf("::") > -1)
             route = route.Substring(route.IndexOf("::") + 2);
 
-        foreach (var positionalParameter in positionalParameters.OrderBy(p => p.PositionIndex))
-            route += $"/{{{positionalParameter.Name}}}";
+        if (path.RouteIncludesPositionalParameters) return route;
 
-        // In the latest Swagger UI version, including the query parameters in the URL pattern is not supported anymore
-        //if (namedParameters.Count > 0)
-        //{
-        //    route += "?";
-        //    for (int parameterCounter = 0; parameterCounter < namedParameters.Count; parameterCounter++)
-        //    {
-        //        var namedParameter = namedParameters[parameterCounter];
-        //        route += $"{namedParameter.Name}={{{namedParameter.Name}}}";
-        //        if (parameterCounter < namedParameters.Count - 1)
-        //            route += "&";
-        //    }
-        //}
+        foreach (var positionalParameter in path.PositionalParameters.OrderBy(p => p.PositionIndex))
+            route += $"/{{{positionalParameter.Name}}}";
 
         return route;
     }
@@ -476,21 +467,11 @@ public class PathJsonConverter : JsonConverter<Dictionary<string, OpenApiPathInf
         var pathIdenticalToLast = false;
         var lastRoute = string.Empty;
 
-        var normalizedKeys = value.Keys.OrderBy(k => k.Substring(k.IndexOf("::") + 2)).ToList();
-        for (var keyCounter = 0; keyCounter < normalizedKeys.Count; keyCounter++)
+        var paths = value.Select(entry => (Route: GetRouteFromOpenApiInfo(entry.Key, entry.Value), Path: entry.Value)).OrderBy(entry => entry.Route).ToList();
+        for (var pathIndex = 0; pathIndex < paths.Count; pathIndex++)
         {
-            var normalizedKey = normalizedKeys[keyCounter];
-            var path = value[normalizedKey];
-            var route = GetRouteFromOpenApiInfo(normalizedKey, path.PositionalParameters, path.NamedParameters);
-
-            var nextRoute = string.Empty;
-            if (keyCounter < normalizedKeys.Count - 1)
-            {
-                var nextNormalizedKey = normalizedKeys[keyCounter + 1];
-                var nextPath = value[nextNormalizedKey];
-                nextRoute = GetRouteFromOpenApiInfo(nextNormalizedKey, nextPath.PositionalParameters, nextPath.NamedParameters);
-            }
-            var pathIdenticalToNext = nextRoute == route;
+            var (route, path) = paths[pathIndex];
+            var pathIdenticalToNext = pathIndex + 1 < paths.Count && paths[pathIndex + 1].Route == route;
             pathIdenticalToLast = route == lastRoute;
 
             if (!pathIdenticalToLast) // If the last path was the same, then the node already exists, and we just add to it

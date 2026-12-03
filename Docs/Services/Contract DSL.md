@@ -177,14 +177,16 @@ Imports and aliases can also refer to DSL types elsewhere in the project. Put th
 
 The generator matches the longest REST verb prefix in the operation's name, ignoring case. It uses the prefix for the HTTP method and the remaining text for the exposed REST name. The C# operation name and signature stay the same. For example, `GetCustomers();` exposes GET at `Customers`, and `PostOrPutItem();` exposes POST or PUT at `Item`. With no matching prefix, the default is POST and the REST name falls back to the C# method name. A name that consists entirely of a verb, such as `Get`, keeps that full name.
 
-As a special case, the case-insensitive `Save` prefix defaults to PUT and is trimmed from the exposed REST name.
+As a special case, the case-insensitive `Save` prefix defaults to `PostOrPut` and is trimmed from the exposed REST name.
 
 ```codecontract
 description: Saves a customer's details.
 SaveCustomer;
 ```
 
-This exposes PUT at `Customer`. An operation named exactly `Save` keeps that name. Use an explicit verb keyword or `[Rest(Method = ...)]` to override PUT, and `[Rest(Name = ...)]` to override the exposed name. The explicit keyword for PUT is `put`.
+This exposes POST and PUT at `Customer`. An operation named exactly `Save` keeps that name. Use an explicit verb keyword such as `put` or `[Rest(Method = ...)]` to choose a different method, and `[Rest(Name = ...)]` to override the exposed name.
+
+The ASP.NET Core host registers `PostOrPut` as two HTTP methods on the same URL. Both invoke the same operation with the same parameter binding and authorization. OpenAPI lists a POST and a PUT operation under that path. Typed REST clients send POST by default. Use the `postorput` keyword or `[Rest(Method = RestMethods.PostOrPut)]` to select this behavior explicitly.
 
 Use a case-insensitive verb keyword such as `get` or `put` before the operation signature to select the HTTP method explicitly. Place it before or after the execution modifier, as in `get >Ping();` or `sync GET Ping();`. Use one verb keyword per operation. A name used on its own, as in `get();`, still declares an operation. Escape an unqualified response type that shares a verb name, as in `@Get`.
 

@@ -5,7 +5,7 @@ description: Use the sample service to check availability and retrieve customer 
 contract ISampleDslService
 {
 	--- Standard PING feature all our services have -------------------------------------
-	description: Checks service availability and returns the --running-- build `version`.
+	description: Returns a --simulated-- health response with a fixed build `version`.
 	get >Ping(); -- synchronous!
 
 	--- CUSTOMER OPERATIONS -------------------------------------------------------------
@@ -15,8 +15,16 @@ contract ISampleDslService
 	summary: Retrieves a list of customers.
 	GetCustomers;
 
+	description: Retrieves a customer from the fixed sample list by ID.
 	GetCustomer;
-	GetCustomersResponse PutCustomer(GetCustomersRequest);
+
+	description: Simulates a save/create and returns a fixed demo customer ID.
+	SaveCustomer(CustomerInformation); -- Note: Automatically maps so PostOrPut, which creates two routes. This is because the name starts with "Save"
+
+    description: Simulates a save/create and returns a fixed demo customer ID.
+	put SaveCustomer2(CustomerInformation); -- Note: Routes only to put, since the verb is explicitly stated
+
+	description: Simulates deleting a sample customer by ID. The sample list is read-only.
 	DeleteCustomer;
 }
 
@@ -66,5 +74,25 @@ description: Returns customers that match the search criteria.
 data SampleCustomerSearchResponse : BaseServiceResponse
 {
 	description: The customers on the requested page.
-	Customer[] Customers;
+	CustomerInformation[] Customers;
+}
+
+data SaveCustomerResponse : BaseServiceResponse
+{
+	id Id;
+}
+
+data SaveCustomer2Response : BaseServiceResponse
+{
+	id Id;
+}
+
+data CustomerInformation
+{
+	description: The unique identifier for the customer.
+	inline id Id;
+
+	FullName;
+	EmailAddress;
+	PhoneNumber;
 }

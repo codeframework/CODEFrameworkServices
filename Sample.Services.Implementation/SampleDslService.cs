@@ -5,28 +5,45 @@ namespace Sample.Services.Implementation;
 
 public class SampleDslService : ISampleDslService
 {
-    public async Task<DeleteCustomerResponse> DeleteCustomer(DeleteCustomerRequest request)
+    private static readonly Guid _sampleCustomerId = new("11111111-1111-4111-8111-111111111111");
+
+    public PingResponse Ping(PingRequest request) => new()
     {
-        throw new NotImplementedException();
+        ServerDateTime = new DateTime(2025, 1, 1, 12, 0, 0, DateTimeKind.Utc),
+        Version = "1.0.0-demo",
+        OperatingSystemDescription = "Sample OS",
+        FrameworkDescription = "Sample .NET",
+        CodeFrameworkVersion = "Sample CODE Framework"
+    };
+
+    public Task<GetCustomersResponse> GetCustomers(GetCustomersRequest request) => Task.FromResult(new GetCustomersResponse { CustomerList = CreateCustomers() });
+
+    public Task<GetCustomerResponse> GetCustomer(GetCustomerRequest request)
+    {
+        var customer = FindCustomer(request.Id);
+        return Task.FromResult(customer == null
+            ? new GetCustomerResponse { Success = false, FailureInformation = "Sample customer was not found." }
+            : new GetCustomerResponse { Customer = customer });
     }
 
-    public async Task<GetCustomerResponse> GetCustomer(GetCustomerRequest request)
+    public Task<SaveCustomerResponse> SaveCustomer(CustomerInformation request) => Task.FromResult(new SaveCustomerResponse { Id = _sampleCustomerId });
+
+    public Task<SaveCustomer2Response> SaveCustomer2(CustomerInformation request) => Task.FromResult(new SaveCustomer2Response { Id = _sampleCustomerId });
+
+    public Task<DeleteCustomerResponse> DeleteCustomer(DeleteCustomerRequest request)
     {
-        throw new NotImplementedException();
+        var customer = FindCustomer(request.Id);
+        return Task.FromResult(customer == null
+            ? new DeleteCustomerResponse { Success = false, FailureInformation = "Sample customer was not found." }
+            : new DeleteCustomerResponse { DeletedCustomerId = customer.Id });
     }
 
-    public async Task<GetCustomersResponse> GetCustomers(GetCustomersRequest request)
-    {
-        throw new NotImplementedException();
-    }
+    private static Customer FindCustomer(string id) => CreateCustomers().Find(customer => string.Equals(customer.Id, id, StringComparison.OrdinalIgnoreCase));
 
-    public PingResponse Ping(PingRequest request)
-    {
-        throw new NotImplementedException();
-    }
-
-    public async Task<GetCustomersResponse> PutCustomer(GetCustomersRequest request)
-    {
-        throw new NotImplementedException();
-    }
+    private static List<Customer> CreateCustomers() =>
+    [
+        new() { Id = _sampleCustomerId.ToString(), Name = "Avery Morgan", Company = "Example Orchard" },
+        new() { Id = "22222222-2222-4222-8222-222222222222", Name = "Rowan Ellis", Company = "Sample Lantern Co." },
+        new() { Id = "33333333-3333-4333-8333-333333333333", Name = "Sage Rivera", Company = "Demo Compass Studio" }
+    ];
 }

@@ -47,6 +47,7 @@ public class HttpServiceFixture : IAsyncLifetime
             config.Services.Add(TestConfiguration);
             config.Services.Add(AsyncConfiguration);
             config.Services.Add(new ServiceHandlerConfigurationInstance { ServiceType = typeof(UserService), RouteBasePath = "/api/users" });
+            config.Services.Add(new ServiceHandlerConfigurationInstance { ServiceType = typeof(SampleDslService), RouteBasePath = "/api/dsl", JsonFormatMode = JsonFormatModes.CamelCase });
         });
         _app = builder.Build();
         _app.Use(async (context, next) =>

@@ -134,6 +134,7 @@ public static class ServiceHandlerExtensions
 
         appBuilder.UseEndpoints(endpoints =>
         {
+            var registeredRoutes = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             foreach (var serviceInstanceConfig in serviceConfig.Services)
                 // conditionally route to service handler based on RouteBasePath
                 appBuilder.MapWhen(
@@ -167,31 +168,8 @@ public static class ServiceHandlerExtensions
                                                var restAttribute = GetRestAttribute(interfaceMethod);
                                                if (restAttribute == null) continue; // This should never happen since GetRestAttribute() above returns a default attribute if none is attached
 
-                                               var relativeRoute = restAttribute.Route;
-                                               if (relativeRoute == null)
-                                               {
-                                                   // If no route is defined, we either build a route out of name and other attributes, or we use the propertyInfo name as the last resort.
-                                                   // Note: string.Empty is a valid route (and also a valid name). Only null values indicate that the setting has not been set!
-
-                                                   relativeRoute = restAttribute.Name ?? method.Name;
-
-                                                   // We also have to take a look at the parameter(s) - there should be only one - to build the route
-                                                   var parameters = method.GetParameters();
-                                                   if (parameters.Length > 0)
-                                                   {
-                                                       var parameterType = parameters[0].ParameterType;
-                                                       var parameterProperties = parameterType.GetProperties(BindingFlags.Instance | BindingFlags.Public);
-                                                       var inlineParameters = GetSortedInlineParameterNames(parameterProperties);
-                                                       foreach (var inlineParameter in inlineParameters)
-                                                           relativeRoute += $"/{{{inlineParameter}}}";
-                                                   }
-                                               }
-
-                                               if (relativeRoute.StartsWith('/')) relativeRoute = relativeRoute[1..];
-
-                                               // Figure out the full route we pass the ASP.NET Core Route Manager
-                                               var fullRoute = ($"{serviceInstanceConfig.RouteBasePath}/{relativeRoute}").Replace("//", "/");
-                                               if (fullRoute.StartsWith('/')) fullRoute = fullRoute[1..];
+                                               var fullRoute = GetServiceMethodFullRoute(serviceInstanceConfig, method, restAttribute);
+                                               if (fullRoute.Length > 1 && fullRoute.StartsWith('/')) fullRoute = fullRoute[1..];
 
                                                // Cache reflection and context data
                                                var methodContext = new MethodInvocationContext(method, serviceConfig, serviceInstanceConfig);
@@ -214,8 +192,18 @@ public static class ServiceHandlerExtensions
                                                    await Task.CompletedTask;
                                                });
 
-                                               if (string.IsNullOrEmpty(fullRoute)) fullRoute = "/"; // If the route is empty, we have to use "/" as the route, otherwise it will not match anything";
-                                               routeBuilder.MapVerb(restAttribute.Method.ToString(), fullRoute, exec);
+                                               var sharedMethods = restAttribute.Method == RestMethods.PostOrPut;
+                                               var normalizedRoute = NormalizeRoutePath(fullRoute);
+                                               foreach (var httpMethod in GetRestHttpMethods(restAttribute.Method))
+                                               {
+                                                   var routeKey = $"{httpMethod}::{normalizedRoute}";
+                                                   if (registeredRoutes.TryGetValue(routeKey, out var registeredAsPostOrPut) && (sharedMethods || registeredAsPostOrPut))
+                                                       throw new InvalidOperationException($"The route '{normalizedRoute}' already handles {httpMethod}. " +
+                                                           "A PostOrPut operation requires both POST and PUT.");
+
+                                                   registeredRoutes[routeKey] = sharedMethods;
+                                                   routeBuilder.MapVerb(httpMethod, fullRoute, exec);
+                                               }
                                            }
                                        });
                                    });
@@ -223,6 +211,8 @@ public static class ServiceHandlerExtensions
 
         return appBuilder;
     }
+
+    private static string[] GetRestHttpMethods(RestMethods method) => method == RestMethods.PostOrPut ? [HttpMethods.Post, HttpMethods.Put] : [method.ToString()];
 
     private static bool IsServiceRouteMatch(ServiceHandlerConfigurationInstance serviceInstanceConfig, string requestPath)
     {
@@ -238,7 +228,7 @@ public static class ServiceHandlerExtensions
             var restAttribute = GetRestAttribute(interfaceMethod);
             if (restAttribute == null) continue;
 
-            var fullRoute = GetServiceMethodFullRoute(serviceInstanceConfig, method, restAttribute);
+            var fullRoute = NormalizeRoutePath(GetServiceMethodFullRoute(serviceInstanceConfig, method, restAttribute));
             if (IsRoutePathMatch(fullRoute, requestPath))
                 return true;
         }
@@ -266,10 +256,7 @@ public static class ServiceHandlerExtensions
 
         if (relativeRoute.StartsWith('/')) relativeRoute = relativeRoute[1..];
 
-        var fullRoute = (serviceInstanceConfig.RouteBasePath + "/" + relativeRoute).Replace("//", "/");
-        if (string.IsNullOrEmpty(fullRoute)) fullRoute = "/";
-
-        return NormalizeRoutePath(fullRoute);
+        return (serviceInstanceConfig.RouteBasePath + "/" + relativeRoute).Replace("//", "/");
     }
 
     private static bool IsRoutePathMatch(string routeTemplate, string requestPath)
@@ -1156,9 +1143,13 @@ public static class ServiceHandlerExtensions
 
                 if (!discoverForMcpTools)
                 {
-                    var operation = GetOperationForOpenApi(xmlDocumentationFiles, serviceInstanceConfig, contractType, serviceDescription, method, interfaceMethod);
-                    if (operation != null)
+                    var restAttribute = GetRestAttribute(interfaceMethod);
+                    if (restAttribute == null) continue;
+                    foreach (var httpMethod in GetRestHttpMethods(restAttribute.Method))
+                    {
+                        var operation = GetOperationForOpenApi(xmlDocumentationFiles, serviceDescription, method, interfaceMethod, restAttribute, httpMethod);
                         serviceDescription.Operations.Add(operation);
+                    }
                 }
                 else
                 {
@@ -1207,25 +1198,24 @@ public static class ServiceHandlerExtensions
         return operation;
     }
 
-    private static ServiceOperationDescription GetOperationForOpenApi(Dictionary<Assembly, XmlCodeDocumentationFile> xmlDocumentationFiles, ServiceHandlerConfigurationInstance serviceInstanceConfig, Type contractType, HostedServiceDescription serviceDescription, MethodInfo method, MethodInfo interfaceMethod)
+    private static ServiceOperationDescription GetOperationForOpenApi(Dictionary<Assembly, XmlCodeDocumentationFile> xmlDocumentationFiles, HostedServiceDescription serviceDescription,
+        MethodInfo method, MethodInfo interfaceMethod, RestAttribute restAttribute, string httpMethod)
     {
-        var restAttribute = GetRestAttribute(interfaceMethod);
-        if (restAttribute == null) return null;
+        var httpVerb = httpMethod.ToLowerInvariant();
+        var fullRoute = "/" + GetServiceMethodFullRoute(serviceDescription.Configuration, method, restAttribute).Trim('/');
 
-        var httpVerb = restAttribute.Method.ToString().ToLowerInvariant();
-        var definedRoute = restAttribute.Route ?? (restAttribute.Name == null ? $"{method.Name}" : $"{restAttribute.Name}");
-        var fullRoute = string.IsNullOrEmpty(definedRoute) ? $"{serviceInstanceConfig.RouteBasePath}" : $"{serviceInstanceConfig.RouteBasePath}/{definedRoute}";
-        if (string.IsNullOrEmpty(fullRoute)) fullRoute = "/";
-
-        var operation = new ServiceOperationDescription(method.Name, httpVerb, method.Name, method)
+        var operationId = restAttribute.Method == RestMethods.PostOrPut ? $"{method.Name}_{httpVerb}" : method.Name;
+        var operation = new ServiceOperationDescription(method.Name, httpVerb, operationId, method)
         {
             Name = method.Name,
             HttpVerb = httpVerb,
             Route = fullRoute,
+            RouteIncludesPositionalParameters = true,
             ReturnType = interfaceMethod.ReturnType
         };
-        operation.Verbs[operation.Verbs.Keys.First()].Summary = OpenApiHelper.GetSummary(interfaceMethod, contractType, xmlDocumentationFiles);
-        operation.Verbs[operation.Verbs.Keys.First()].Description = OpenApiHelper.GetDescription(interfaceMethod, contractType, xmlDocumentationFiles);
+        var operationVerb = operation.Verbs[httpVerb];
+        operationVerb.Summary = OpenApiHelper.GetSummary(interfaceMethod, serviceDescription.ContractType, xmlDocumentationFiles);
+        operationVerb.Description = OpenApiHelper.GetDescription(interfaceMethod, serviceDescription.ContractType, xmlDocumentationFiles);
 
         var obsoleteAttribute = interfaceMethod.GetCustomAttribute<ObsoleteAttribute>();
         if (obsoleteAttribute != null)
@@ -1235,7 +1225,6 @@ public static class ServiceHandlerExtensions
                 operation.ObsoleteReason = obsoleteAttribute.Message.Trim();
         }
 
-        var operationVerb = operation.Verbs[operation.Verbs.Keys.First()];
         if (string.IsNullOrEmpty(operationVerb.Summary) && string.IsNullOrEmpty(operationVerb.Description))
             operationVerb.Description = serviceDescription.Description;
 

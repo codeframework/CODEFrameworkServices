@@ -18,7 +18,9 @@ public static class RestHelper
         foreach (var method in methods)
         {
             var restAttribute = GetRestAttribute(method);
-            if (string.Equals(restAttribute.Method.ToString(), httpMethod, StringComparison.OrdinalIgnoreCase))
+            var matchesPostOrPut = restAttribute.Method == RestMethods.PostOrPut &&
+                (string.Equals(httpMethod, "POST", StringComparison.OrdinalIgnoreCase) || string.Equals(httpMethod, "PUT", StringComparison.OrdinalIgnoreCase));
+            if (matchesPostOrPut || string.Equals(restAttribute.Method.ToString(), httpMethod, StringComparison.OrdinalIgnoreCase))
             {
                 if (restAttribute.Name == null) return method.Name;
                 if (restAttribute.Name == string.Empty) return string.Empty;
@@ -37,7 +39,8 @@ public static class RestHelper
     public static string GetHttpMethodFromContract(string methodName, Type contractType)
     {
         var method = ObjectHelper.GetAllMethodsForInterface(contractType).FirstOrDefault(m => m.Name == methodName);
-        return method == null ? "POST" : GetRestAttribute(method).Method.ToString().ToUpper();
+        var restMethod = method == null ? RestMethods.Post : GetRestAttribute(method).Method;
+        return restMethod == RestMethods.PostOrPut ? "POST" : restMethod.ToString().ToUpper();
     }
 
     /// <summary>

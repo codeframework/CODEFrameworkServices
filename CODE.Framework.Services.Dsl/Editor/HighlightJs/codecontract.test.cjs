@@ -21,9 +21,11 @@ test("highlights the sample contract and its shorthand and typed operations", ()
   assert.match(html, /<span class="hljs-title class_">ISampleDslService<\/span>/);
   assert.match(html, /<span class="hljs-keyword">&gt;<\/span><span class="hljs-title function_">Ping<\/span>\(\);/);
   assert.match(html, /<span class="hljs-title function_">GetCustomers<\/span>;/);
-  assert.match(html, /<span class="hljs-type">GetCustomersResponse<\/span> <span class="hljs-title function_">PutCustomer<\/span>\(<span class="hljs-type">GetCustomersRequest<\/span>\)/);
+  assert.match(html, /<span class="hljs-title function_">SaveCustomer<\/span>\(<span class="hljs-type">CustomerInformation<\/span>\)/);
+  assert.match(highlight("contract ICustomers { CustomerResponse PutCustomer(CustomerRequest); }"),
+    /<span class="hljs-type">CustomerResponse<\/span> <span class="hljs-title function_">PutCustomer<\/span>\(<span class="hljs-type">CustomerRequest<\/span>\)/);
   assert.match(html, /<span class="hljs-comment">-- synchronous!<\/span>/);
-  assert.match(html, /the --running-- build <span class="hljs-code">`version`<\/span>/);
+  assert.match(html, /a --simulated-- health response with a fixed build <span class="hljs-code">`version`<\/span>/);
   assert.match(html, /<span class="hljs-title function_">DeleteCustomer<\/span>;[\s\S]*<span class="hljs-title class_">SampleCustomerSearchCriteria<\/span>/);
 });
 

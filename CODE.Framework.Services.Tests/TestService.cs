@@ -17,6 +17,9 @@ public interface ITestService
     [OperationContract, Rest(Method = RestMethods.Put, Name = "replace")]
     CalculationResponse Replace(CalculationRequest request);
 
+    [OperationContract, Rest(Method = RestMethods.PostOrPut, Name = "calculation", Route = "calculation/{RequestId}")]
+    CalculationResponse SaveCalculation(CalculationRequest request);
+
     [OperationContract, Rest(Method = RestMethods.Delete, Name = "remove")]
     CalculationResponse Remove(CalculationRequest request);
 
@@ -74,6 +77,8 @@ public class TestService(ExecutionLog log) : ITestService
     public CalculationResponse Lookup(CalculationRequest request) => Execute(request, nameof(Lookup));
 
     public CalculationResponse Replace(CalculationRequest request) => Execute(request, nameof(Replace));
+
+    public CalculationResponse SaveCalculation(CalculationRequest request) => Execute(request, nameof(SaveCalculation));
 
     public CalculationResponse Remove(CalculationRequest request) => Execute(request, nameof(Remove));
 

@@ -718,7 +718,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         var operationName = nameToken.ValueText;
         var prefix = FindRestPrefix(operationName);
         var restName = prefix != null && operationName.Length > prefix.Length ? operationName.Substring(prefix.Length) : null;
-        var inferredVerb = prefix == SaveRestPrefix ? "Put" : prefix ?? "Post";
+        var inferredVerb = prefix == SaveRestPrefix ? "PostOrPut" : prefix ?? "Post";
         metadata.ApplyRestDefaults(explicitVerb ?? inferredVerb, restName);
 
         return new OperationDefinition(name, isAsync, request, response, metadata);
