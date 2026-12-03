@@ -154,6 +154,11 @@
     "body": "${1:CustomerInformation}[] ${2:Customers};",
     "description": "Declare a list property with a fresh empty list by default."
   },
+  "Byte array property": {
+    "prefix": "property-byte-array",
+    "body": "byte[] ${1:Bytes};",
+    "description": "Declare a binary byte array that defaults to empty."
+  },
   "Required property": {
     "prefix": "required",
     "body": "required ${1:Name};",

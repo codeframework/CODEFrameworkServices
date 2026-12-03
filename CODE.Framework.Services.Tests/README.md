@@ -20,6 +20,8 @@ DateTime initializer tests cover case-insensitive `now`, `utcnow`, and `today` i
 
 Enum member front matter tests verify generated XML, runtime documentation attributes, explicit attribute precedence, and assigned enum values.
 
+Byte array tests verify CLR types and defaults for standalone and inline messages, along with Base64 JSON serialization.
+
 To test the highlight.js grammar from the repository root, use Node.js 20 or later. Install highlight.js into the ignored build folder and run the Node tests.
 
 ```powershell

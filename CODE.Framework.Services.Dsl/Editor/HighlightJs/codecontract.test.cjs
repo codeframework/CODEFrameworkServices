@@ -307,7 +307,8 @@ test("highlights nested data properties with implied and null defaults", () => {
 });
 
 test("highlights list property types and their default expressions", () => {
-  const html = highlight("data Response\nCustomerInformation[] Customers;\noptional CustomerInformation[]? Archived = null;\nint[][] Groups = [];");
+  const html = highlight("data Response\nCustomerInformation[] Customers;\noptional CustomerInformation[]? Archived = null;\nint[][] Groups = [];\nbyte[] Bytes;");
+  assert.match(html, /<span class="hljs-type">byte\[\]<\/span> <span class="hljs-property">Bytes<\/span>/);
   assert.match(html, /<span class="hljs-type">CustomerInformation\[\]<\/span> <span class="hljs-property">Customers<\/span>;/);
   assert.match(html, /<span class="hljs-type">CustomerInformation\[\]\?<\/span> <span class="hljs-property">Archived<\/span> = <span class="hljs-literal">null<\/span>/);
   assert.match(html, /<span class="hljs-type">int\[\]\[\]<\/span> <span class="hljs-property">Groups<\/span> = \[\];/);

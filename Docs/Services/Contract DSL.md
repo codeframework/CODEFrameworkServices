@@ -270,6 +270,17 @@ For recursive data classes, break each construction cycle with a property initia
 
 Use `T[]` on a data property to generate a `List<T>`. Each object gets its own empty list by default. Use `T[]?` or `= null` to start without a list, or provide a C# collection expression to seed it. An element annotation such as `string?[]` allows null elements and still starts with an empty list. Repeating the brackets, as in `T[][]`, produces a list of lists. Ranked types such as `T[,]` retain their C# array type.
 
+The binary type `byte[]` (also spelled `System.Byte[]` or `global::System.Byte[]`) generates a C# byte array and defaults to an empty array. Use `byte[]?` or `= null` for a null default. Each byte buffer in `byte[][]` remains an array, so the generated type is `List<byte[]>`. The shorthand works in standalone and inline data, and the `property-byte-array` editor snippet inserts it.
+
+```codecontract
+description: Contains the uploaded file content.
+data UploadContent
+{
+    description: The bytes supplied by the caller.
+    byte[] Bytes;
+}
+```
+
 ```codecontract
 data CustomerResponse : BaseServiceResponse
 {

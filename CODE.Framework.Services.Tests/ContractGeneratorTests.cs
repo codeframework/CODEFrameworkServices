@@ -1779,6 +1779,54 @@ public class ContractGeneratorTests
     }
 
     [Fact]
+    public void PreservesByteArraysInDataAndInlineMessages()
+    {
+        var input = new ContractText("Files.codecontract", """
+            contract IFiles
+            {
+                { byte[] Bytes = [4, 5] } Download({ byte[] Bytes });
+            }
+
+            data Payload
+            {
+                byte[] Bytes;
+                byte[]? OptionalBytes;
+                byte[] ExplicitNull = null;
+                global::System.Byte[] Signature = [1, 2, 255];
+                byte[][] Chunks;
+                byte?[] NullableValues;
+                sbyte[] SignedValues;
+            }
+            """);
+        var run = CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics).GetRunResult();
+        Assert.Empty(diagnostics);
+        using var stream = new MemoryStream();
+        var result = generated.Emit(stream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var assembly = Assembly.Load(stream.ToArray());
+        var payload = assembly.GetType($"{SurveyNamespace}.Payload", throwOnError: true);
+        var instance = Activator.CreateInstance(payload);
+        Assert.Empty(Assert.IsType<byte[]>(payload.GetProperty("Bytes").GetValue(instance)));
+        Assert.Contains("byte[]? OptionalBytes { get; set; } = null;", Assert.Single(run.GeneratedTrees).GetText().ToString());
+        Assert.Null(payload.GetProperty("OptionalBytes").GetValue(instance));
+        Assert.Null(payload.GetProperty("ExplicitNull").GetValue(instance));
+        Assert.Empty(Assert.IsType<List<byte[]>>(payload.GetProperty("Chunks").GetValue(instance)));
+        Assert.Empty(Assert.IsType<List<byte?>>(payload.GetProperty("NullableValues").GetValue(instance)));
+        Assert.Empty(Assert.IsType<List<sbyte>>(payload.GetProperty("SignedValues").GetValue(instance)));
+
+        var signature = Assert.IsType<byte[]>(payload.GetProperty("Signature").GetValue(instance));
+        Assert.Equal([1, 2, 255], signature);
+        Assert.Equal("AQL/", JsonSerializer.SerializeToElement(instance).GetProperty("Signature").GetString());
+
+        var operation = assembly.GetType($"{SurveyNamespace}.IFiles", throwOnError: true).GetMethod("Download");
+        var request = Assert.Single(operation.GetParameters()).ParameterType;
+        var response = Assert.Single(operation.ReturnType.GetGenericArguments());
+        Assert.Empty(Assert.IsType<byte[]>(request.GetProperty("Bytes").GetValue(Activator.CreateInstance(request))));
+        Assert.Equal([4, 5], Assert.IsType<byte[]>(response.GetProperty("Bytes").GetValue(Activator.CreateInstance(response))));
+    }
+
+    [Fact]
     public void LeavesNullInitializersForNonNullableValueTypesToTheCSharpCompiler()
     {
         var input = new ContractText("Search.codecontract", "data Request { int Count = null; }");

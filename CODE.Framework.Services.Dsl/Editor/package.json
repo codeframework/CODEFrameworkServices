@@ -2,7 +2,7 @@
   "name": "codecontract",
   "displayName": "CODE Framework Contracts",
   "description": "Syntax highlighting and completion snippets for CODE Framework service contracts.",
-  "version": "0.1.26",
+  "version": "0.1.27",
   "publisher": "code-framework",
   "engines": {
     "vscode": "^1.74.0"

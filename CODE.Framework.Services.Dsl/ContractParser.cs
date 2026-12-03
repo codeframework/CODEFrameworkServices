@@ -302,7 +302,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
 
         string name;
         string type;
-        string? listType = null;
+        string? collectionType = null;
         string? typeReference = null;
         if (propertyType is IdentifierNameSyntax identifier && AtDataMemberSuffix(inline))
         {
@@ -315,8 +315,8 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
             firstToken = Current;
             name = ReadIdentifier("a data member name");
             propertyType = NormalizeDataPropertyType(propertyType);
-            listType = GetListPropertyType(propertyType);
-            type = listType ?? propertyType.ToString();
+            collectionType = GetCollectionPropertyType(propertyType);
+            type = collectionType ?? propertyType.ToString();
             typeReference = GetDataTypeReference(propertyType);
         }
 
@@ -324,7 +324,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         (string Name, int Position)? identifierDefault = null;
         var initializer = Accept(SyntaxKind.EqualsToken)
             ? ReadDataInitializer(ref type, propertyType, typeReference, inline, out constructedType, out identifierDefault)
-            : GetImpliedDataInitializer(propertyType, typeReference, listType);
+            : GetImpliedDataInitializer(propertyType, typeReference, collectionType);
         if (!inline) Expect(SyntaxKind.SemicolonToken, "';' after the data member");
         else if (!Accept(SyntaxKind.CommaToken) && !Accept(SyntaxKind.SemicolonToken) && !Current.IsKind(SyntaxKind.CloseBraceToken))
             throw Error("Expected ',', ';', or '}' after the inline data member.");
@@ -499,23 +499,33 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         _ => null
     };
 
-    private static string? GetListPropertyType(TypeSyntax type)
+    private static string? GetCollectionPropertyType(TypeSyntax type)
     {
         var nullable = type as NullableTypeSyntax;
         if ((nullable?.ElementType ?? type) is not ArrayTypeSyntax array ||
             array.RankSpecifiers.Any(static rank => rank.Rank != 1 || rank.Sizes[0] is not OmittedArraySizeExpressionSyntax)) return null;
 
+        var listRanks = array.RankSpecifiers.Count;
+        var elementType = array.ElementType.ToString();
+        if (array.ElementType is PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.ByteKeyword } ||
+            (array.ElementType is QualifiedNameSyntax && GetDataTypeReference(array.ElementType) is "System.Byte" or "global::System.Byte"))
+        {
+            listRanks--;
+            if (listRanks == 0) return type.ToString();
+            elementType += "[]";
+        }
+
         var listType = new StringBuilder();
-        for (var index = 0; index < array.RankSpecifiers.Count; index++) listType.Append("global::System.Collections.Generic.List<");
-        listType.Append(array.ElementType.ToString()).Append('>', array.RankSpecifiers.Count);
+        for (var index = 0; index < listRanks; index++) listType.Append("global::System.Collections.Generic.List<");
+        listType.Append(elementType).Append('>', listRanks);
         if (nullable != null) listType.Append('?');
         return listType.ToString();
     }
 
-    private static string? GetImpliedDataInitializer(TypeSyntax type, string? typeReference, string? listType)
+    private static string? GetImpliedDataInitializer(TypeSyntax type, string? typeReference, string? collectionType)
     {
         if (type is NullableTypeSyntax) return "null";
-        if (listType != null) return "[]";
+        if (collectionType != null) return "[]";
 
         if (type is PredefinedTypeSyntax predefined)
             return predefined.Keyword.Kind() switch
