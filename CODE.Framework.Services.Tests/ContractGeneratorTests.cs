@@ -1061,9 +1061,85 @@ public class ContractGeneratorTests
         Assert.Equal("Includes published surveys.", documentedMember.Element("summary").Value);
     }
 
+    [Fact]
+    public void GeneratesEnumMemberFrontMatterAndPreservesCSharpMetadata()
+    {
+        var input = new ContractText("Roles.codecontract", """
+            enum ProductNameRoles
+            {
+                description: Can view product details.
+                ReadOnly,
+
+                description: Can fully edit the product.
+                ReadWrite
+            }
+
+            [Flags]
+            enum ProductPermissions : ushort
+            {
+                summary: View access.
+                description: |
+                  Can view **product** details.
+                  The example contains `}` and --punctuation--.
+                externalDocumentation:
+                  description: View permission guide.
+                  url: https://example.com/roles#view
+                /// <remarks>Existing C# documentation.</remarks>
+                [Description("Explicit description.")]
+                View = 1 << 2,
+
+                description: Can edit **product** details.
+                /* Existing comment ending on the attribute line.
+                */ [Obsolete("Use View instead.")]
+                Edit = 0x10,
+            }
+
+            data Product
+            {
+                ProductNameRoles Role = ReadWrite;
+            }
+            """);
+        CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var generated, out var diagnostics);
+        Assert.Empty(diagnostics);
+        using var stream = new MemoryStream();
+        using var documentationStream = new MemoryStream();
+        var result = generated.Emit(stream, xmlDocumentationStream: documentationStream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        var assembly = Assembly.Load(stream.ToArray());
+        var roles = assembly.GetType($"{SurveyNamespace}.ProductNameRoles");
+        Assert.Equal(0, roles.GetField("ReadOnly").GetRawConstantValue());
+        Assert.Equal(1, roles.GetField("ReadWrite").GetRawConstantValue());
+        Assert.Equal("Can view product details.", roles.GetField("ReadOnly").GetCustomAttribute<DescriptionAttribute>().Description);
+        Assert.Equal("Can fully edit the product.", roles.GetField("ReadWrite").GetCustomAttribute<DescriptionAttribute>().Description);
+        var product = Activator.CreateInstance(assembly.GetType($"{SurveyNamespace}.Product"));
+        Assert.Equal(Enum.Parse(roles, "ReadWrite"), product.GetType().GetProperty("Role").GetValue(product));
+
+        var permissions = assembly.GetType($"{SurveyNamespace}.ProductPermissions");
+        var view = permissions.GetField("View");
+        var edit = permissions.GetField("Edit");
+        Assert.Equal((ushort)4, view.GetRawConstantValue());
+        Assert.Equal((ushort)16, edit.GetRawConstantValue());
+        Assert.Equal("View access.", view.GetCustomAttribute<SummaryAttribute>().Summary);
+        Assert.Equal("Explicit description.", view.GetCustomAttribute<DescriptionAttribute>().Description);
+        Assert.Equal("https://example.com/roles#view", view.GetCustomAttribute<ExternalDocumentationAttribute>().Url);
+        Assert.Equal("Can edit product details.", edit.GetCustomAttribute<DescriptionAttribute>().Description);
+        Assert.Equal("Use View instead.", edit.GetCustomAttribute<ObsoleteAttribute>().Message);
+
+        documentationStream.Position = 0;
+        var xml = XDocument.Load(documentationStream);
+        var documentedView = Assert.Single(xml.Descendants("member"), member => member.Attribute("name").Value == $"F:{SurveyNamespace}.ProductPermissions.View");
+        Assert.Equal("View access.", documentedView.Element("summary").Value);
+        Assert.Contains("Can view **product** details.", documentedView.Element("description").Value);
+        Assert.Contains("The example contains `}` and --punctuation--.", documentedView.Element("description").Value);
+        Assert.Equal("Existing C# documentation.", documentedView.Element("remarks").Value);
+        Assert.Equal("https://example.com/roles#view", documentedView.Element("seealso").Attribute("href").Value);
+    }
+
     [Theory]
     [InlineData("enum SurveyStatus", "Expected '{' to open the enum.")]
     [InlineData("enum SurveyStatus { Draft,", "Expected '}' to close the enum.")]
+    [InlineData("enum SurveyStatus {\n    description: Missing member.\n}", "Expected an enum member after the documentation.")]
     [InlineData("public enum SurveyStatus { Draft }", "Expected 'contract', 'data', or 'enum'.")]
     public void ReportsInvalidEnumDeclarationsInTheDslFile(string source, string message)
     {

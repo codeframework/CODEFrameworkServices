@@ -18,6 +18,8 @@ REST inference tests include the case-insensitive `Save` prefix, its `PostOrPut`
 
 DateTime initializer tests cover case-insensitive `now`, `utcnow`, and `today` in standalone data and inline messages, including nullable types and ordinary C# expressions.
 
+Enum member front matter tests verify generated XML, runtime documentation attributes, explicit attribute precedence, and assigned enum values.
+
 To test the highlight.js grammar from the repository root, use Node.js 20 or later. Install highlight.js into the ignored build folder and run the Node tests.
 
 ```powershell

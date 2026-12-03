@@ -195,11 +195,30 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         if (Accept(SyntaxKind.ColonToken)) ReadDataType();
         Expect(SyntaxKind.OpenBraceToken, "'{' to open the enum");
 
+        Dictionary<int, (TextSpan Span, ContractDocumentation Documentation)>? memberDocumentation = null;
         var depth = 1;
+        var expressionDepth = 0;
+        var atMemberStart = true;
         while (!Current.IsKind(SyntaxKind.EndOfFileToken))
         {
-            if (Current.IsKind(SyntaxKind.OpenBraceToken)) depth++;
-            if (Current.IsKind(SyntaxKind.CloseBraceToken) && --depth == 0) break;
+            if (atMemberStart && ContractDocumentation.ParseIfPresent(source, Current.SpanStart, Current.Text, cancellationToken, out var resumeAt,
+                preserveCSharpDocumentation: true) is { } documentation)
+            {
+                var frontMatterStart = source.Lines.GetLineFromPosition(Current.SpanStart).Start;
+                ResumeTokensAt(resumeAt);
+                Advance();
+                if (Current.Kind() is not (SyntaxKind.IdentifierToken or SyntaxKind.OpenBracketToken)) throw Error("Expected an enum member after the documentation.");
+
+                memberDocumentation ??= [];
+                memberDocumentation[Current.SpanStart - start] = (TextSpan.FromBounds(frontMatterStart - start, resumeAt - start), documentation);
+            }
+
+            var kind = Current.Kind();
+            if (kind == SyntaxKind.OpenBraceToken) depth++;
+            if (kind == SyntaxKind.CloseBraceToken && --depth == 0) break;
+            if (kind is SyntaxKind.OpenParenToken or SyntaxKind.OpenBracketToken) expressionDepth++;
+            if (kind is SyntaxKind.CloseParenToken or SyntaxKind.CloseBracketToken) expressionDepth--;
+            atMemberStart = kind == SyntaxKind.CommaToken && depth == 1 && expressionDepth == 0;
             Advance();
         }
 
@@ -208,7 +227,18 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         Advance();
         if (Accept(SyntaxKind.SemicolonToken)) declaration += ";";
 
-        var parsed = SyntaxFactory.ParseMemberDeclaration(declaration);
+        var csharpDeclaration = declaration;
+        if (memberDocumentation != null)
+        {
+            // Keep the original offsets so Roslyn diagnostics and member spans map back to the DSL file.
+            var masked = declaration.ToCharArray();
+            foreach (var (span, _) in memberDocumentation.Values)
+                for (var index = span.Start; index < span.End; index++)
+                    if (masked[index] is not ('\r' or '\n')) masked[index] = ' ';
+            csharpDeclaration = new string(masked);
+        }
+
+        var parsed = SyntaxFactory.ParseMemberDeclaration(csharpDeclaration);
         var diagnostic = parsed?.GetDiagnostics().FirstOrDefault(item => item.Severity == DiagnosticSeverity.Error);
         if (diagnostic != null)
         {
@@ -217,8 +247,24 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         }
 
         if (parsed is not EnumDeclarationSyntax enumSyntax) throw new ContractSyntaxException("Invalid C# enum declaration.", new TextSpan(start, declaration.Length));
+        var documentedMembers = new List<EnumMemberDocumentation>();
+        if (memberDocumentation != null)
+        {
+            foreach (var member in enumSyntax.Members)
+            {
+                if (!memberDocumentation.TryGetValue(member.SpanStart, out var frontMatter)) continue;
+
+                var line = source.Lines.GetLineFromPosition(start + member.SpanStart);
+                var lineText = line.ToString();
+                var indent = lineText.Substring(0, lineText.Length - lineText.TrimStart().Length);
+                var attributeNames = new HashSet<string>(member.AttributeLists.SelectMany(list => list.Attributes).Select(GetAttributeName), StringComparer.Ordinal);
+                var memberMetadata = new DeclarationMetadata(frontMatter.Documentation, null, [], attributeNames, null, null);
+                documentedMembers.Add(new EnumMemberDocumentation(frontMatter.Span, member.SpanStart, indent, memberMetadata));
+            }
+        }
+
         return new EnumDefinition(enumSyntax.Identifier.ValueText, declaration, new HashSet<string>(enumSyntax.Members.Select(member => member.Identifier.ValueText), StringComparer.Ordinal),
-            metadata);
+            metadata, documentedMembers);
     }
 
     private DataDefinition ParseData(DeclarationMetadata metadata, out DeclarationMetadata? followingMetadata)
@@ -863,9 +909,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
             if (list.Target?.Identifier.ValueText == "return") continue;
             foreach (var attribute in list.Attributes)
             {
-                var name = attribute.Name.GetLastToken().ValueText;
-                var suffix = "Attribute";
-                if (name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.Ordinal)) name = name.Substring(0, name.Length - suffix.Length);
+                var name = GetAttributeName(attribute);
                 attributeNames.Add(name);
                 if (name == "Rest") restAttribute ??= attribute;
                 if (name == "RestUrlParameter") restUrlParameter = attribute;
@@ -873,6 +917,13 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         }
 
         return attributeText;
+    }
+
+    private static string GetAttributeName(AttributeSyntax attribute)
+    {
+        const string suffix = "Attribute";
+        var name = attribute.Name.GetLastToken().ValueText;
+        return name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.Ordinal) ? name.Substring(0, name.Length - suffix.Length) : name;
     }
 
     private string ReadCSharpText(int start, int end, int firstCommentIndex) => ReadCSharpText(start, end, _customCommentOffsets, firstCommentIndex);
@@ -1033,13 +1084,23 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         internal IReadOnlyList<DataMemberDefinition> Members { get; } = members;
     }
 
-    internal sealed class EnumDefinition(string name, string declaration, HashSet<string> members, DeclarationMetadata metadata)
+    internal sealed class EnumDefinition(string name, string declaration, HashSet<string> members, DeclarationMetadata metadata,
+        IReadOnlyList<EnumMemberDocumentation> documentedMembers)
     {
         internal string Name { get; } = name;
         internal string Declaration { get; } = declaration;
         internal DeclarationMetadata Metadata { get; } = metadata;
+        internal IReadOnlyList<EnumMemberDocumentation> DocumentedMembers { get; } = documentedMembers;
 
         internal bool HasMember(string memberName) => members.Contains(memberName);
+    }
+
+    internal sealed class EnumMemberDocumentation(TextSpan frontMatter, int memberStart, string indent, DeclarationMetadata metadata)
+    {
+        internal TextSpan FrontMatter { get; } = frontMatter;
+        internal int MemberStart { get; } = memberStart;
+        internal string Indent { get; } = indent;
+        internal DeclarationMetadata Metadata { get; } = metadata;
     }
 
     internal sealed class DataMemberDefinition(string type, string name, string? initializer, string? typeReference, string? constructedType,

@@ -367,6 +367,19 @@ You can still write `[RestUrlParameter(...)]` directly. Use one form per propert
 
 Use C# enum syntax and omit the access modifier. The generator emits a public enum in the file namespace. The body uses braces and comma-separated members. A trailing comma and a semicolon after the closing brace are both optional. C# underlying types, explicit values, attributes, and XML documentation comments work as written. Serialization attributes are emitted only when you write them.
 
+Put the usual front matter directly above an enum member and before any C# attributes. Members support `description:`, `summary:`, and `externalDocumentation:`, including indented multiline values and Markdown. The generator emits XML documentation and plain-text documentation attributes on the generated enum field. An explicit C# attribute of the same kind takes precedence. The editor snippet is `enum-member-documented`.
+
+```codecontract
+enum ProductNameRoles
+{
+    description: Can view product details.
+    ReadOnly,
+
+    description: Can fully edit the product.
+    ReadWrite
+}
+```
+
 ```codecontract
 enum SurveyStatus
 {

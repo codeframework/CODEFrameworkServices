@@ -154,6 +154,7 @@
         "2": { "name": "entity.name.type.enum.codecontract" }
       },
       "patterns": [
+        { "include": "#documentation-fields" },
         { "include": "#comments" },
         { "include": "#attributes" },
         {

@@ -48,7 +48,21 @@ internal static class ContractEmitter
             if (definition.Metadata.CSharpDocumentation != null)
                 source.AppendLine(definition.Metadata.CSharpDocumentation.TrimEnd('\r', '\n'));
             EmitMetadata(source, definition.Metadata, string.Empty);
-            source.Append("public ").AppendLine(definition.Declaration);
+            source.Append("public ");
+            var position = 0;
+            foreach (var member in definition.DocumentedMembers)
+            {
+                source.Append(definition.Declaration, position, member.FrontMatter.Start - position);
+                var triviaEnd = member.MemberStart;
+                while (triviaEnd > member.FrontMatter.End && definition.Declaration[triviaEnd - 1] is ' ' or '\t') triviaEnd--;
+                source.Append(definition.Declaration, member.FrontMatter.End, triviaEnd - member.FrontMatter.End);
+                if (source[source.Length - 1] is not ('\r' or '\n')) source.AppendLine();
+                EmitMetadata(source, member.Metadata, member.Indent);
+                source.Append(member.Indent);
+                position = member.MemberStart;
+            }
+
+            source.AppendLine(definition.Declaration.Substring(position));
         }
 
         return source.ToString();

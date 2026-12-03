@@ -104,6 +104,11 @@
     "body": "${1:SurveyStatus} ${2:Status} = ${3:Unspecified};",
     "description": "Declare a property with an unqualified default from a DSL enum."
   },
+  "Documented enum member": {
+    "prefix": "enum-member-documented",
+    "body": ["description: ${1:Describe the member.}", "${2:ReadOnly},", "$0"],
+    "description": "Declare an enum member with description front matter."
+  },
   "Typed property": {
     "prefix": "property-typed",
     "body": "${1:int} ${2:Count};",

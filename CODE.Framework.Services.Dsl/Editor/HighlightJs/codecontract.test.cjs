@@ -259,6 +259,26 @@ test("highlights current-date defaults on DateTime properties", () => {
   assert.match(html, /<span class="hljs-variable constant_">Now<\/span>/);
 });
 
+test("highlights enum member front matter without consuming following members", () => {
+  const html = highlight([
+    "enum ProductNameRoles {",
+    "  summary: Read access.",
+    "  description: |",
+    "    Can view **product** details and a `}`.",
+    "  [Description(\"Explicit description.\")]",
+    "  ReadOnly = 1,",
+    "  description: Can fully edit the product.",
+    "  ReadWrite",
+    "}",
+  ].join("\n"));
+  assert.match(html, /<span class="hljs-attr">summary<\/span>/);
+  assert.equal((html.match(/<span class="hljs-attr">description<\/span>/g) ?? []).length, 2);
+  assert.match(html, /<span class="hljs-strong">\*\*product\*\*<\/span>/);
+  assert.match(html, /<span class="hljs-variable constant_">ReadOnly<\/span>/);
+  assert.match(html, /<span class="hljs-number">1<\/span>/);
+  assert.match(html, /<span class="hljs-variable constant_">ReadWrite<\/span>/);
+});
+
 test("highlights enum declarations, member values, and their boundary with data classes", () => {
   const html = highlight([
     "data Request",

@@ -134,6 +134,7 @@ function codeContract(hljs) {
     beginScope: { 1: "keyword", 3: "title.class" },
     end: /\}/,
     contains: [
+      ...documentation,
       ...comments,
       attributes,
       { match: [/:[ \t]*/, attributeName], scope: { 2: "type" } },

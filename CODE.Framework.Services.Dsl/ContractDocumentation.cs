@@ -13,7 +13,8 @@ internal sealed class ContractDocumentation
     internal string? ExternalDescription { get; private set; }
     internal string? ExternalUrl { get; private set; }
 
-    internal static ContractDocumentation? ParseIfPresent(SourceText source, int position, string token, CancellationToken cancellationToken, out int resumeAt)
+    internal static ContractDocumentation? ParseIfPresent(SourceText source, int position, string token, CancellationToken cancellationToken, out int resumeAt,
+        bool preserveCSharpDocumentation = false)
     {
         resumeAt = position;
         if (!IsDocumentationKey(token)) return null;
@@ -23,7 +24,7 @@ internal sealed class ContractDocumentation
         var indent = Indent(line);
         if (position != opening.Start + indent || ReadKey(line, indent) != token) return null;
 
-        return new FrontMatterReader(source, opening.LineNumber, indent, cancellationToken).Read(out resumeAt);
+        return new FrontMatterReader(source, opening.LineNumber, indent, cancellationToken, preserveCSharpDocumentation).Read(out resumeAt);
     }
 
     private static int Indent(string line) => line.Length - line.TrimStart().Length;
@@ -43,7 +44,7 @@ internal sealed class ContractDocumentation
         return separator > expectedIndent ? line.Substring(expectedIndent, separator - expectedIndent).TrimEnd() : null;
     }
 
-    private sealed class FrontMatterReader(SourceText source, int first, int indent, CancellationToken cancellationToken)
+    private sealed class FrontMatterReader(SourceText source, int first, int indent, CancellationToken cancellationToken, bool preserveCSharpDocumentation)
     {
         private int _lineNumber = first;
 
@@ -148,6 +149,7 @@ internal sealed class ContractDocumentation
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var line = Current;
+                if (preserveCSharpDocumentation && line.TrimStart().StartsWith("///", StringComparison.Ordinal)) return true;
                 if (!string.IsNullOrWhiteSpace(line) && !IsLineComment(line)) return true;
                 _lineNumber++;
             }
