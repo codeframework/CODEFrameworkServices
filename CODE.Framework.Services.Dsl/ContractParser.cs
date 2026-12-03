@@ -14,9 +14,10 @@ namespace CODE.Framework.Services.Dsl;
 internal sealed class ContractParser(SourceText source, string text, CancellationToken cancellationToken) : IDisposable
 {
     private const string GuidTypeName = "global::System.Guid";
+    private const string DateTimeTypeName = "global::System.DateTime";
     private const string SaveRestPrefix = "Save";
     private static readonly NameSyntax GuidPropertyType = SyntaxFactory.ParseName(GuidTypeName);
-    private static readonly NameSyntax DateTimePropertyType = SyntaxFactory.ParseName("global::System.DateTime");
+    private static readonly NameSyntax DateTimePropertyType = SyntaxFactory.ParseName(DateTimeTypeName);
     private static readonly PredefinedTypeSyntax BooleanPropertyType = SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.BoolKeyword));
     private static readonly PredefinedTypeSyntax StringPropertyType = SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.StringKeyword));
     private static readonly IReadOnlyDictionary<string, string> Bounds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -25,6 +26,12 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         ["minvalue"] = "MinValue",
         ["max"] = "MaxValue",
         ["maxvalue"] = "MaxValue"
+    };
+    private static readonly IReadOnlyDictionary<string, string> DateTimeDefaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["now"] = "Now",
+        ["utcnow"] = "UtcNow",
+        ["today"] = "Today"
     };
     private static readonly IReadOnlyDictionary<string, string> RestVerbs = new[] { "Post", "Get", "Put", "Delete", "Head", "Trace", "Search", "Connect", "PropFind", "PropPatch", "Patch", "Mkcol", "Copy", "Move", "Lock", "Unlock", "Options", "PostOrPut" }.ToDictionary(verb => verb, StringComparer.OrdinalIgnoreCase);
 
@@ -562,8 +569,14 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         while (expression is ParenthesizedExpressionSyntax parenthesized) expression = parenthesized.Expression;
         if (expression is IdentifierNameSyntax identifier)
         {
+            string? memberReference = null;
             if (Bounds.TryGetValue(identifier.Identifier.Text, out var bound) && GetBoundedType(propertyType, typeReference) is { } boundedType)
-                return initializer.Substring(0, identifier.SpanStart) + boundedType + "." + bound + initializer.Substring(identifier.Span.End);
+                memberReference = $"{boundedType}.{bound}";
+            else if (DateTimeDefaults.TryGetValue(identifier.Identifier.Text, out var dateTimeDefault) && typeReference is "DateTime" or "System.DateTime" or DateTimeTypeName &&
+                (propertyType is NullableTypeSyntax nullable ? nullable.ElementType : propertyType) is not IdentifierNameSyntax { Identifier.Text: "@DateTime" })
+                memberReference = $"{DateTimeTypeName}.{dateTimeDefault}";
+
+            if (memberReference != null) return initializer.Substring(0, identifier.SpanStart) + memberReference + initializer.Substring(identifier.Span.End);
 
             identifierDefault = (identifier.Identifier.ValueText, identifier.SpanStart);
         }

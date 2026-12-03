@@ -20,7 +20,7 @@ dotnet run --project Sample.Web --no-launch-profile --urls http://localhost:5008
 
 With the host running, open `http://localhost:5008/swagger` in a browser. The raw OpenAPI document is at `/openapi.json`.
 
-In Swagger UI, expand **SampleDslService** and try `GET /api/dsl/Customers`. Use a returned ID with `GET /api/dsl/Customer/{Id}`. `POST /api/dsl/Customer` and `PUT /api/dsl/Customer` both return a fixed demo customer ID. DELETE simulates removal of a known customer. The demo data stays fixed across calls, and the DSL routes are open for local testing.
+In Swagger UI, expand **SampleDslService** and try `GET /api/dsl/Customers`. Use a returned ID with `GET /api/dsl/Customer/{Id}`. `POST /api/dsl/Customer/{Id}` and `PUT /api/dsl/Customer/{Id}` both return a fixed demo customer ID. DELETE simulates removal of a known customer. The demo data stays fixed across calls, and the DSL routes are open for local testing.
 
 To try API-key validation on the separate customer service, run the following in a second terminal.
 

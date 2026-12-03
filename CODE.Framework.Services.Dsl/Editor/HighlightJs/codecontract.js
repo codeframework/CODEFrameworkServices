@@ -72,12 +72,15 @@ function codeContract(hljs) {
     ],
   };
   const propertyType = hljs.regex.concat(attributeName, /(?:<[^;={}\r\n]+>)?(?:\?|\[[,]*\])*/);
+  const dateTimeType = /(?:datetime|(?:(?:global::)?System\.)?DateTime)(?:[ \t]*\?)?/;
+  const dateTimeDefault = /(?:(?:[uU][tT][cC])?[nN][oO][wW]|[tT][oO][dD][aA][yY])/;
   const declarationEnd = /(?![ \t\r\n]*[=;(])(?=[ \t\r\n:{]|--|\/\/|\/\*|\\\\|$)/;
   const nextDeclaration = hljs.regex.concat(/\b(?:data|contract|enum)\b/, space, identifier, declarationEnd);
   const requiredness = /\b(?:(?:optional|required)\b|v[0-9]+\.[0-9]+\.[0-9]+(?=\s))/;
   const dataMembers = (inline = false) => {
     const suffix = inline ? /(?=\s*[=;,}])/ : /(?=[ \t]*[=;])/;
     const initializerEnd = inline ? /(?=\s*[,;}])/ : /(?=[ \t]*;)/;
+    const dateTimeEnd = inline ? /(?=(?:[ \t]*\))*\s*[,;}])/ : /(?=(?:[ \t]*\))*[ \t]*;)/;
     const propertyName = hljs.regex.concat(identifier, suffix);
     return [
       ...documentation,
@@ -87,6 +90,10 @@ function codeContract(hljs) {
       { match: [requiredness, space, propertyName], scope: { 1: "keyword", 3: "property" } },
       { match: [/\binline\b/, /[ \t]*\([ \t]*/, /\d[\w]*/, /[ \t]*\)/], scope: { 1: "keyword", 3: "number" } },
       { scope: "keyword", match: inline ? /\b(?:named|inline)\b(?=[ \t]+(?![ \t]*[=;,}]))/ : /\b(?:named|inline)\b(?=[ \t]+(?![ \t]*[=;]))/ },
+      {
+        match: [dateTimeType, space, identifier, /[ \t]*=[ \t]*(?:\([ \t]*)*/, hljs.regex.concat(dateTimeDefault, dateTimeEnd)],
+        scope: { 1: "type", 3: "property", 5: "literal" },
+      },
       { match: [propertyType, space, propertyName], scope: { 1: "type", 3: "property" } },
       { scope: "property", match: propertyName },
       { scope: "keyword", match: requiredness },

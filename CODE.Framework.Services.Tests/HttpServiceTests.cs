@@ -47,7 +47,7 @@ public class HttpServiceTests(HttpServiceFixture host) : IClassFixture<HttpServi
 
         foreach (var verb in new[] { HttpMethod.Post, HttpMethod.Put })
         {
-            using var message = new HttpRequestMessage(verb, "Customer")
+            using var message = new HttpRequestMessage(verb, customerRoute)
             {
                 Content = new StringContent("""{"fullName":"Example request"}""", Encoding.UTF8, "application/json")
             };

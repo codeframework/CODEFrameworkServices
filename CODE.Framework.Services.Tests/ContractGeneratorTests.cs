@@ -1551,6 +1551,47 @@ public class ContractGeneratorTests
     }
 
     [Fact]
+    public void ConvertsDateTimeDefaultsAndPreservesOtherInitializerExpressions()
+    {
+        var input = new ContractText("Dates.codecontract", """
+            contract IClock
+            {
+                { datetime Date = tOdAy } GetClock({ datetime? StartedAt = UTCNOW });
+            }
+
+            data Dates : DateDefaults
+            {
+                datetime Local = Now;
+                datetime Lowercase = now;
+                DateTime Utc = UtcNow;
+                System.DateTime ShortUtc = utcnow;
+                global::System.DateTime? Day = (/* midnight */ today);
+                datetime NextDay = DateTime.Today.AddDays(1);
+                datetime Custom = @now;
+                Mode Schedule = Now;
+            }
+
+            enum Mode { Now }
+            """);
+        var compilation = CreateCompilation($"using System; namespace {SurveyNamespace}; public class DateDefaults {{ protected static DateTime now = DateTime.MinValue; }}");
+        var result = CreateDriver(input, SurveyNamespace).RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics).GetRunResult();
+
+        Assert.Empty(diagnostics);
+        Assert.DoesNotContain(generated.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        var source = Assert.Single(result.GeneratedTrees).GetText().ToString();
+        Assert.Contains("Local { get; set; } = global::System.DateTime.Now;", source);
+        Assert.Contains("Lowercase { get; set; } = global::System.DateTime.Now;", source);
+        Assert.Contains("Utc { get; set; } = global::System.DateTime.UtcNow;", source);
+        Assert.Contains("ShortUtc { get; set; } = global::System.DateTime.UtcNow;", source);
+        Assert.Contains("Day { get; set; } = (/* midnight */ global::System.DateTime.Today);", source);
+        Assert.Matches(@"Date \{ get; set; \} = global::System\.DateTime\.Today\s*;", source);
+        Assert.Matches(@"StartedAt \{ get; set; \} = global::System\.DateTime\.UtcNow\s*;", source);
+        Assert.Contains("NextDay { get; set; } = DateTime.Today.AddDays(1);", source);
+        Assert.Contains("Custom { get; set; } = @now;", source);
+        Assert.Contains("Schedule { get; set; } = Mode.Now;", source);
+    }
+
+    [Fact]
     public void KeepsExistingIdentifierInitializersThatUseBoundNames()
     {
         var input = new ContractText("Limits.codecontract", """

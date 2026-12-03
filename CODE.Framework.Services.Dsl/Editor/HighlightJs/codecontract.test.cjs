@@ -251,6 +251,14 @@ test("highlights bare bounds in data property initializers", () => {
   assert.doesNotMatch(html, /<span class="hljs-literal">MaxValue<\/span>/);
 });
 
+test("highlights current-date defaults on DateTime properties", () => {
+  const html = highlight("data Dates { datetime Local = Now; global::System.DateTime? Day = (tOdAy); Mode Mode = Now; }\n" +
+    "contract IClock { { DateTime Day = TODAY } GetClock({ datetime Utc = utcNOW }); }");
+  for (const value of ["Now", "tOdAy", "TODAY", "utcNOW"])
+    assert.match(html, new RegExp('<span class="hljs-literal">' + value + '</span>'));
+  assert.match(html, /<span class="hljs-variable constant_">Now<\/span>/);
+});
+
 test("highlights enum declarations, member values, and their boundary with data classes", () => {
   const html = highlight([
     "data Request",

@@ -129,6 +129,11 @@
     "body": "${1:int} ${2:Limit} = ${3:max};",
     "description": "Initialize a numeric or date and time property to its min or max."
   },
+  "DateTime property with current default": {
+    "prefix": "property-datetime-current",
+    "body": "datetime ${1:CreatedAt} = ${2:utcnow};",
+    "description": "Initialize a DateTime property using now, utcnow, or today."
+  },
   "Nested data property": {
     "prefix": "property-data",
     "body": "${1:AddressInformation} ${2:Address};",

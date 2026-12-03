@@ -16,6 +16,8 @@ The generator tests also compare inline request and response types with standalo
 
 REST inference tests include the case-insensitive `Save` prefix, its `PostOrPut` default, route trimming, and explicit overrides. The HTTP fixture exercises both verbs at the same URL, the typed clients' POST default, and the two OpenAPI operations.
 
+DateTime initializer tests cover case-insensitive `now`, `utcnow`, and `today` in standalone data and inline messages, including nullable types and ordinary C# expressions.
+
 To test the highlight.js grammar from the repository root, use Node.js 20 or later. Install highlight.js into the ignored build folder and run the Node tests.
 
 ```powershell

@@ -82,6 +82,14 @@
           "match": "\\b(?:named|inline)\\b(?=[ \\t]+(?![ \\t]*(?:[=;,}]|$)))"
         },
         {
+          "match": "((?:datetime|(?:(?:global::)?System\\.)?DateTime)(?:[ \\t]*\\?)?)[ \\t]+(@?[\\p{L}_]\\w*)[ \\t]*=[ \\t]*(?:\\([ \\t]*)*((?i:(?:utc)?now|today))(?=(?:[ \\t]*\\))*[ \\t]*(?:[;,}]|$))",
+          "captures": {
+            "1": { "name": "storage.type.codecontract" },
+            "2": { "name": "variable.other.property.codecontract" },
+            "3": { "name": "constant.language.codecontract" }
+          }
+        },
+        {
           "match": "(@?[\\p{L}_][\\w.:@]*(?:<[^;={}]+>)?(?:\\?|\\[[,]*\\])*)[ \\t]+(@?[\\p{L}_]\\w*)(?=[ \\t]*(?:[=;,}]|$))",
           "captures": {
             "1": { "name": "storage.type.codecontract" },

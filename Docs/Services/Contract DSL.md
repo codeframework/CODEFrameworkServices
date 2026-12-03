@@ -310,6 +310,8 @@ Initializers set values on normal construction. A reference property can start a
 
 Use `min`, `max`, `MinValue`, or `MaxValue` as the whole initializer to select a standard type's lower or upper bound. These spellings are case-insensitive. They work with bounded numeric and date and time types, as well as `char`, using the usual C# type names, qualified framework names, or the DSL `datetime` alias. On a nullable property the bound comes from the underlying type. You can still write an explicit initializer such as `DateTime.MaxValue`.
 
+For `datetime` and `DateTime` properties, including nullable ones, use `now` for the local date and time, `utcnow` for the UTC date and time, or `today` for midnight on the current local date. These whole-initializer shortcuts are case-insensitive. They generate `DateTime.Now`, `DateTime.UtcNow`, and `DateTime.Today`, respectively, and are evaluated when a new message object is constructed. Qualified C# expressions such as `DateTime.Now` still work.
+
 ```codecontract
 description: Defines the start, end, and lower limit for a schedule.
 data ScheduleLimits
@@ -322,6 +324,12 @@ data ScheduleLimits
 
     description: The smallest supported decimal amount.
     decimal Amount = minvalue;
+
+    description: The local calendar date for this schedule, starting at midnight.
+    datetime ScheduleDate = today;
+
+    description: The UTC timestamp assigned when the message is created.
+    datetime CreatedAt = utcnow;
 }
 ```
 
@@ -387,7 +395,7 @@ From the repository root on Windows, run the editor installer and reopen the edi
 
 Visual Studio and VS Code include support for TextMate grammars. The installer adds the `.codecontract` grammar and snippets to both editors, plus a theme mapping for Visual Studio. In VS Code it registers the files through a syntax-and-snippets package. This setup uses the editors' built-in support and needs no separate TextMate installation or runtime. CLI builds work independently of the editor setup.
 
-In a `.codecontract` file, use the editor's completion list (`Ctrl+Space` with standard shortcuts) for snippets such as `using`, `using-alias`, `using-static`, `data`, `enum`, `property`, `property-typed`, `property-data`, `property-list`, `property-guid`, `property-bool`, `property-datetime`, `property-bound`, `property-enum`, `optional`, `required`, and `response`. Use `verb` to insert an explicit REST verb, and `property-url-named` or `property-url-inline` for REST URL properties. These completions insert DSL syntax with editable placeholders.
+In a `.codecontract` file, use the editor's completion list (`Ctrl+Space` with standard shortcuts) for snippets such as `using`, `using-alias`, `using-static`, `data`, `enum`, `property`, `property-typed`, `property-data`, `property-list`, `property-guid`, `property-bool`, `property-datetime`, `property-datetime-current`, `property-bound`, `property-enum`, `optional`, `required`, and `response`. Use `verb` to insert an explicit REST verb, and `property-url-named` or `property-url-inline` for REST URL properties. These completions insert DSL syntax with editable placeholders.
 
 Enter enum member names manually in `.codecontract` files. Typing `=` or `SurveyStatus.` does not open a list of enum members in the DSL. Normal C# IntelliSense can list the members of the generated enum when you use it in a `.cs` file.
 
