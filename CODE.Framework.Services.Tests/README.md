@@ -134,3 +134,7 @@ Async tests use independently controlled received/release gates, real HTTP hosti
 `ApiKeyTests` uses the real loopback host for missing/valid/invalid keys, nullable-key admission, duplicate HTTP fields, handler failures, request-context metadata, authorization ordering and denial, cancellation during validation, transparent legacy/options/async configuration, binary responses, overlapping credential isolation, configuration-cache refresh, custom headers, redirect refusal, CORS preflight, OpenAPI operation requirements, and MCP tool enforcement. Assertions run outside legacy callbacks. Request metadata needed after completion is copied while the request is alive.
 
 See the repository README's [API-key usage](../README.md#api-keys) for server registration and client configuration. Validation failures remain HTTP transport failures; application failure-response conversion and existing retry/suppression policies retain their behavior.
+
+## Contract editor checks
+
+Run `./Editor/Package.ps1` then `node --test Editor/Tests/protocol.cjs` at the repository root. For a VS Code host check install the package in an isolated profile and pass the extracted extension directory as `--extensionDevelopmentPath` and the absolute path of `Editor/Tests/host.cjs` as `--extensionTestsPath`. Check Visual Studio separately in an experimental instance with the sample contract. See the [editor guide](../Docs/Services/Editor.md).

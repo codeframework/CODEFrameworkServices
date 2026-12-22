@@ -43,6 +43,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Docs", "Docs", "{A4D9AF47-0
 		Docs\Services\Clients.md = Docs\Services\Clients.md
 		Docs\Services\Contract DSL.md = Docs\Services\Contract DSL.md
 		Docs\Services\Contracts.md = Docs\Services\Contracts.md
+		Docs\Services\Editor.md = Docs\Services\Editor.md
 		Docs\Services\Hosting.md = Docs\Services\Hosting.md
 		Docs\Services\Quickstart.md = Docs\Services\Quickstart.md
 		Docs\Services\Samples.md = Docs\Services\Samples.md

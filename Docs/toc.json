@@ -25,6 +25,13 @@
           "type": "markdown"
         },
         {
+          "title": "Editing Service Contracts",
+          "slug": "Services/Editing-Contracts",
+          "link": "Services/Editor.md",
+          "displayType": "topic",
+          "type": "markdown"
+        },
+        {
           "title": "Design Service Contracts",
           "slug": "Services/Design-Contracts",
           "link": "Services/Contracts.md",
