@@ -8,6 +8,7 @@ internal sealed class Server
 {
     private readonly SemaphoreSlim _writer = new(1);
     private readonly Workspace _workspace = new();
+    private readonly Dictionary<string, (Task Work, CancellationTokenSource Cancellation)> _requests = [];
     private CancellationTokenSource? _analysis;
     private Task _pending = Task.CompletedTask;
     private bool _initialized;
@@ -21,6 +22,16 @@ internal sealed class Server
         {
             var method = message["method"]?.GetValue<string>();
             if (method == "exit") break;
+            foreach (var pair in _requests.Where(p => p.Value.Work.IsCompleted).ToArray())
+            {
+                await pair.Value.Work;
+                pair.Value.Cancellation.Dispose();
+                _requests.Remove(pair.Key);
+            }
+
+            if (method == "$/cancelRequest" && message["params"]?["id"] is { } cancelId && _requests.TryGetValue(cancelId.ToJsonString(), out var request))
+                request.Cancellation.Cancel();
+
             if (_initialized && !_shutdown && method != null && _workspace.Update(method, message["params"]) is { } change)
             {
                 _analysis?.Cancel();
@@ -44,8 +55,8 @@ internal sealed class Server
                     hoverProvider = true,
                     definitionProvider = true,
                     codeActionProvider = true,
-                    codeLensProvider = new { resolveProvider = false },
-                    renameProvider = true,
+                    codeLensProvider = (bool?)message["params"]?["initializationOptions"]?["contractLenses"] == true ? new { resolveProvider = false } : null,
+                    renameProvider = (bool?)message["params"]?["initializationOptions"]?["trusted"] == true,
                     referencesProvider = true,
                     documentSymbolProvider = true,
                     workspaceSymbolProvider = true,
@@ -59,55 +70,91 @@ internal sealed class Server
             else if (method == "shutdown")
             {
                 _shutdown = true;
+                await StopRequestsAsync();
                 _analysis?.Cancel();
                 await _pending;
                 await ReplyAsync(output, id, null);
             }
-            else if (method == "workspace/symbol" || method.StartsWith("textDocument/", StringComparison.Ordinal))
+            else if (method is "workspace/symbol" or "workspace/contractDefinition" || method.StartsWith("textDocument/", StringComparison.Ordinal))
             {
-                try
+                var key = id.ToJsonString();
+                if (_requests.ContainsKey(key))
                 {
-                    var parameters = message["params"]!;
-                    var token = CancellationToken.None;
-                    if (method == "workspace/symbol")
-                    {
-                        var symbols = _workspace.Search((string?)parameters["query"] ?? "", token).Select(Navigation.Describe).ToArray();
-                        await ReplyAsync(output, id, symbols);
-                        continue;
-                    }
+                    await ErrorAsync(output, id, -32600, "Duplicate active request ID.");
+                    continue;
+                }
 
-                    var language = new Language(_workspace.Snapshot(), parameters, token);
-                    var navigation = new Navigation(language);
-                    object? result = method switch
-                    {
-                        "textDocument/completion" => language.Complete(),
-                        "textDocument/hover" => language.Hover(),
-                        "textDocument/definition" => navigation.Definition(token),
-                        "textDocument/documentSymbol" => navigation.Outline(),
-                        "textDocument/references" => navigation.References((bool?)parameters["context"]?["includeDeclaration"] == true, token),
-                        "textDocument/foldingRange" => navigation.Folding(),
-                        "textDocument/codeAction" => new Refactoring(language, navigation).Actions(parameters),
-                        "textDocument/contractPreview" => Preview.Render(language, (bool?)parameters["routes"] == true, token),
-                        "textDocument/codeLens" => Preview.Lenses(language),
-                        "textDocument/rename" => new Refactoring(language, navigation).Rename((string)parameters["newName"]!, token),
-                        "textDocument/formatting" or "textDocument/rangeFormatting" or "textDocument/onTypeFormatting" => Formatter.Format(language, parameters, token),
-                        _ => null
-                    };
-                    await ReplyAsync(output, id, result);
-                }
-                catch (Exception exception)
-                {
-                    await ErrorAsync(output, id, -32602, $"Contract request failed ({exception.GetType().Name}).");
-                }
+                var workspace = _workspace.Copy();
+                var cancellation = new CancellationTokenSource();
+                var task = Task.Run(() => RespondAsync(workspace, output, id, method, message, cancellation.Token));
+                _requests.Add(key, (task, cancellation));
             }
             else
                 await ErrorAsync(output, id, -32601, "Unknown method.");
         }
 
+        await StopRequestsAsync();
         _analysis?.Cancel();
         await _pending;
         _analysis?.Dispose();
         return _shutdown ? 0 : 1;
+    }
+
+    private async Task StopRequestsAsync()
+    {
+        foreach (var request in _requests.Values) request.Cancellation.Cancel();
+        await Task.WhenAll(_requests.Values.Select(r => r.Work));
+        foreach (var request in _requests.Values) request.Cancellation.Dispose();
+        _requests.Clear();
+    }
+
+    private async Task RespondAsync(Workspace workspace, Stream output, JsonNode id, string method, JsonNode message, CancellationToken token)
+    {
+        try
+        {
+            var parameters = message["params"]!;
+            token.ThrowIfCancellationRequested();
+            if (method == "workspace/contractDefinition")
+            {
+                await ReplyAsync(output, id, ProjectSources.Definition(workspace, parameters, token));
+                return;
+            }
+
+            if (method == "workspace/symbol")
+            {
+                var symbols = workspace.Search((string?)parameters["query"] ?? "", token).Select(Navigation.Describe).ToArray();
+                await ReplyAsync(output, id, symbols);
+                return;
+            }
+
+            var language = new Language(workspace.Snapshot(), parameters, token);
+            var navigation = new Navigation(language);
+            object? result = method switch
+            {
+                "textDocument/completion" => language.Complete(token),
+                "textDocument/hover" => language.Hover(),
+                "textDocument/definition" => navigation.Definition(token),
+                "textDocument/documentSymbol" => navigation.Outline(),
+                "textDocument/references" => navigation.References((bool?)parameters["context"]?["includeDeclaration"] == true, token),
+                "textDocument/foldingRange" => navigation.Folding(),
+                "textDocument/codeAction" => new Refactoring(language, navigation).Actions(parameters),
+                "textDocument/contractPreview" => Preview.Render(language, (bool?)parameters["routes"] == true, token),
+                "textDocument/codeLens" => Preview.Lenses(language, token),
+                "textDocument/rename" => new Refactoring(language, navigation).Rename((string)parameters["newName"]!, token),
+                "textDocument/formatting" or "textDocument/rangeFormatting" or "textDocument/onTypeFormatting" => Formatter.Format(language, parameters, token),
+                _ => null
+            };
+            token.ThrowIfCancellationRequested();
+            await ReplyAsync(output, id, result);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            await ErrorAsync(output, id, -32800, "Request cancelled.");
+        }
+        catch (Exception exception)
+        {
+            await ErrorAsync(output, id, -32602, $"Contract request failed ({exception.GetType().Name}).");
+        }
     }
 
     private async Task AnalyzeAsync(Stream output, string? closed, Task previous, CancellationToken token)

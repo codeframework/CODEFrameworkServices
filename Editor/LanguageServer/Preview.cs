@@ -26,13 +26,21 @@ internal static class Preview
         return header + ContractEmitter.Emit(file.Definition, language.Root, defaults);
     }
 
-    public static object[] Lenses(Language language)
+    public static object[] Lenses(Language language, CancellationToken token)
     {
         var file = language.File;
+        var sources = File.Exists(file.Project) ? new ProjectSources(language, token) : null;
+        string Count(ContractParser.OperationDefinition operation)
+        {
+            if (sources == null) return "";
+            var target = language.Symbols.Single(s => s.File == file && s.Kind == 6 && s.Span == operation.Metadata.NameSpan);
+            return $" · {sources.References(target, token).Count()} local C# references";
+        }
+
         return (file.Definition?.Contract?.Operations ?? []).Select(o => (object)new
         {
             range = file.Range(o.Metadata.NameSpan),
-            command = new { title = $"{Language.Route(o)} · {(o.IsAsync ? "async" : "sync")}", command = "codecontract.routes" }
+            command = new { title = $"{Language.Route(o)} · {(o.IsAsync ? "async" : "sync")}{Count(o)}", command = "codecontract.routes" }
         }).ToArray();
     }
 }

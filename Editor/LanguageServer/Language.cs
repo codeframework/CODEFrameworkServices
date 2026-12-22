@@ -181,7 +181,7 @@ internal sealed class Language
         return value == null ? null : new { contents = new { kind = "plaintext", value }, range = _file.Range(span) };
     }
 
-    public object[] Complete()
+    public object[] Complete(CancellationToken token)
     {
         var line = _before[(_before.LastIndexOf('\n') + 1)..];
         var indent = line.Length - line.TrimStart().Length;
@@ -224,7 +224,11 @@ internal sealed class Language
         };
         var result = Items("Contract DSL", words.Concat(["summary:", "description:", "externalDocumentation:"]));
         if (scope is "data" or "contract")
-            return result.Concat(_symbols.Where(s => s.Kind is 5 or 10 && _imports.Contains(s.Scope)).Select(s => new { label = s.Name, kind = s.Kind == 10 ? 13 : 7, detail = s.Detail })).ToArray();
+        {
+            var dsl = _symbols.Where(s => s.Kind is 5 or 10 && _imports.Contains(s.Scope)).Select(s => new { label = s.Name, kind = s.Kind == 10 ? 13 : 7, detail = s.Detail });
+            var types = ProjectSources.VisibleTypes(this, token).Select(t => new { label = t.Name, kind = 7, detail = t.Namespace });
+            return result.Concat(dsl).Concat(types).ToArray();
+        }
         return result;
     }
 

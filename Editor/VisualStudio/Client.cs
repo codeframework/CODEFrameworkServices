@@ -8,28 +8,43 @@ using System.Threading.Tasks;
 using Microsoft.VisualStudio.LanguageServer.Client;
 using Microsoft.VisualStudio.Threading;
 using Microsoft.VisualStudio.Utilities;
+using StreamJsonRpc;
 
 namespace CODE.Framework.Services.Dsl.VisualStudio;
 
 [Export(typeof(ILanguageClient))]
+[Export(typeof(Client))]
+[PartCreationPolicy(CreationPolicy.Shared)]
 [ContentType("codecontract")]
-public sealed class Client : ILanguageClient
+public sealed class Client : ILanguageClient, ILanguageClientCustomMessage2
 {
     [Export]
     [Name("codecontract")]
     [BaseDefinition(CodeRemoteContentDefinition.CodeRemoteContentTypeName)]
-    internal static ContentTypeDefinition ContentType;
+    internal static ContentTypeDefinition ContentType = null;
 
     [Export]
     [FileExtension(".codecontract")]
     [ContentType("codecontract")]
-    internal static FileExtensionToContentTypeDefinition Extension;
+    internal static FileExtensionToContentTypeDefinition Extension = null;
 
     public string Name => "CODE Framework Contracts";
 
     public IEnumerable<string> ConfigurationSections => null;
 
-    public object InitializationOptions => null;
+    public object InitializationOptions => new { useSolutionRoot = true };
+
+    public object MiddleLayer => null;
+
+    public object CustomMessageTarget => null;
+
+    internal JsonRpc ConnectionRpc { get; private set; }
+
+    public Task AttachForCustomMessageAsync(JsonRpc rpc)
+    {
+        ConnectionRpc = rpc;
+        return Task.CompletedTask;
+    }
 
     public IEnumerable<string> FilesToWatch => null;
 
@@ -41,9 +56,16 @@ public sealed class Client : ILanguageClient
 
     public Task OnLoadedAsync() => StartAsync.InvokeAsync(this, EventArgs.Empty);
 
+    internal async Task RestartAsync()
+    {
+        await StopAsync.InvokeAsync(this, EventArgs.Empty);
+        await StartAsync.InvokeAsync(this, EventArgs.Empty);
+    }
+
     public Task OnServerInitializedAsync() => Task.CompletedTask;
 
-    public Task<InitializationFailureContext> OnServerInitializeFailedAsync(ILanguageClientInitializationInfo info) => Task.FromResult(new InitializationFailureContext { FailureMessage = "Check that the .NET 10 runtime is installed." });
+    public Task<InitializationFailureContext> OnServerInitializeFailedAsync(ILanguageClientInitializationInfo info) =>
+        Task.FromResult(new InitializationFailureContext { FailureMessage = "Check that the .NET 10 runtime is installed." });
 
     public Task<Connection> ActivateAsync(CancellationToken token)
     {

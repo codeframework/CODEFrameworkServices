@@ -7,7 +7,13 @@
     <MicrosoftExtensions>$(IdePath)\CommonExtensions\Microsoft</MicrosoftExtensions>
   </PropertyGroup>
   <ItemGroup Condition="'$(BuildVsix)' == 'true'">
-    <Compile Include="Client.cs" />
+    <Compile Include="*.cs" />
+    <Reference Include="PresentationCore;PresentationFramework;WindowsBase;System.Xaml" />
+    <Reference Include="$(MicrosoftExtensions)\Editor\Microsoft.VisualStudio.Text.UI.dll" Private="false" />
+    <Reference Include="$(MicrosoftExtensions)\Editor\Microsoft.VisualStudio.Text.UI.Wpf.dll" Private="false" />
+    <Reference Include="$(MicrosoftExtensions)\Editor\Microsoft.VisualStudio.Text.Logic.dll" Private="false" />
+    <Reference Include="$(IdePath)\PublicAssemblies\StreamJsonRpc.2.x\StreamJsonRpc.dll" Private="false" />
+    <Reference Include="$(IdePath)\PrivateAssemblies\Microsoft.VisualStudio.Validation.dll" Private="false" />
     <Reference Include="System.ComponentModel.Composition" />
     <Reference Include="$(MicrosoftExtensions)\LanguageServer\Microsoft.VisualStudio.LanguageServer.Client.dll" Private="false" />
     <Reference Include="$(MicrosoftExtensions)\Editor\Microsoft.VisualStudio.CoreUtility.dll" Private="false" />

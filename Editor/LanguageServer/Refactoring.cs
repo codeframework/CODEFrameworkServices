@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -15,7 +16,8 @@ internal sealed class Refactoring(Language language, Navigation navigation)
         var file = language.File;
         if (file.Definition == null) return [];
         var actions = new List<object>();
-        var line = (int)parameters["range"]!["start"]!["line"]!;
+        var position = parameters["range"]!["start"]!;
+        var line = (int)position["line"]!;
         void Add(string title, TextSpan span, string value, string kind)
         {
             var changes = new Dictionary<string, object[]> { [file.Uri] = [Edit(file, span, value)] };
@@ -35,6 +37,18 @@ internal sealed class Refactoring(Language language, Navigation navigation)
         var current = file.Text.Lines[line];
         var symbols = language.Symbols.Where(s => s.File == file && current.Span.Contains(s.Span)).ToArray();
         var newline = file.Text.ToString().Contains("\r\n") ? "\r\n" : "\n";
+        var column = (int?)position["character"] ?? 0;
+        var selected = SyntaxFactory.ParseTokens(current.ToString()).FirstOrDefault(t => t.Span.Contains(column));
+        if (selected.IsKind(SyntaxKind.IdentifierToken) && language.Type(selected.Text) == null && !current.ToString().TrimStart().StartsWith("description:"))
+        {
+            var matches = language.Symbols.Where(s => s.Kind is 5 or 10 or 11 && s.Name == selected.Text && s.Scope.Length > 0).ToArray();
+            foreach (var match in matches)
+            {
+                if (!language.Visible(match.Scope)) Add($"Import {match.Scope}", new TextSpan(0, 0), $"using {match.Scope};{newline}", "quickfix");
+                Add($"Use {match.ScopeName}", new TextSpan(current.Start + selected.SpanStart, selected.Span.Length), match.ScopeName, "quickfix");
+            }
+        }
+
         if (symbols.Length == 1 && symbols[0].Documentation == null && !current.ToString().Contains('['))
         {
             var indent = current.ToString()[..(current.Span.Length - current.ToString().TrimStart().Length)];
@@ -44,10 +58,34 @@ internal sealed class Refactoring(Language language, Navigation navigation)
         if (file.Definition.Contract != null)
         {
             foreach (var operation in file.Definition.Contract.Operations.Where(op => current.Span.Contains(op.Metadata.NameSpan)))
-            foreach (var type in new[] { operation.Request, operation.Response }.Distinct())
             {
-                if (SyntaxFacts.IsValidIdentifier(type) && language.Type(type) == null)
-                    Add($"Declare {type} in this file", new TextSpan(file.Text.Length, 0), $"{newline}data {type} {{ }}{newline}", "refactor.rewrite");
+                foreach (var type in new[] { operation.Request, operation.Response }.Distinct())
+                {
+                    if (SyntaxFacts.IsValidIdentifier(type) && language.Type(type) == null)
+                        Add($"Declare {type} in this file", new TextSpan(file.Text.Length, 0), $"{newline}data {type} {{ }}{newline}", "refactor.rewrite");
+                }
+
+                var inline = Regex.Match(current.ToString(), @"\(\s*(\{[^{}]*\})\s*\)");
+                if (!inline.Success || !operation.ImplicitRequest) continue;
+                var body = inline.Groups[1];
+                var typeName = operation.Request;
+                var replace = new TextChange(new TextSpan(current.Start + body.Index, body.Length), typeName);
+                var members = body.Value[1..^1].Trim();
+                if (members.Length > 0 && !members.EndsWith(';')) members += ";";
+                var append = new TextChange(new TextSpan(file.Text.Length, 0), $"{newline}data {typeName} {{ {members} }}{newline}");
+                ContractParser.ContractFile updated;
+                try
+                {
+                    updated = ContractParser.Parse(file.Text.WithChanges(replace, append), CancellationToken.None);
+                }
+                catch (ContractParser.ContractSyntaxException)
+                {
+                    continue;
+                }
+                if (ContractEmitter.Emit(updated, language.Root, defaults) != ContractEmitter.Emit(file.Definition, language.Root, defaults)) continue;
+                var edits = new[] { Edit(file, replace.Span, typeName), Edit(file, append.Span, append.NewText!) };
+                var changes = new Dictionary<string, object[]> { [file.Uri] = edits };
+                actions.Add(new { title = $"Extract {typeName}", kind = "refactor.extract", edit = new { changes } });
             }
         }
 
@@ -88,22 +126,12 @@ internal sealed class Refactoring(Language language, Navigation navigation)
             if (file.Text.ToString(span) == symbol.Name) Replace(file, span, replacement);
         }
 
-        var defaults = DataClassDefaults.Find(language.Files.Select(f => f.Definition!), language.Root, token);
-        var trees = language.Files.ToDictionary(f => f, f => CSharpSyntaxTree.ParseText(ContractEmitter.Emit(f.Definition!, language.Root, defaults), cancellationToken: token));
-        var sources = new Dictionary<SyntaxTree, Document>();
-        foreach (var path in language.SourceFiles(token))
-        {
-            var source = File.ReadAllText(path);
-            if (path.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase) || source.Contains("<auto-generated", StringComparison.OrdinalIgnoreCase))
-            {
-                if (renames.Keys.Any(s => source.Contains(s.Name, StringComparison.Ordinal))) return null;
-                continue;
-            }
-            var tree = CSharpSyntaxTree.ParseText(source, path: path, cancellationToken: token);
-            sources.Add(tree, new Document(new Uri(path).AbsoluteUri, tree.GetText(token), null, target.File.Project));
-        }
-
-        var compilation = CSharpCompilation.Create("ContractPreview", trees.Values.Concat(sources.Keys), [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+        var project = new ProjectSources(language, token);
+        if (project.HasGeneratedSources) return null;
+        var compilation = project.Compilation;
+        var sources = project.Sources;
+        var defaults = project.Defaults;
+        var trees = project.Generated;
         var bound = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
         foreach (var (symbol, replacement) in renames)
         {

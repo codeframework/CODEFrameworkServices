@@ -88,8 +88,13 @@ internal sealed class Navigation(Language language)
         }
     }
 
-    public object[] References(bool includeDeclaration, CancellationToken token) => Target() is { } target
-        ? Occurrences(target, token).Skip(includeDeclaration ? 0 : 1).Select(r => Location(r.File, r.Span)).ToArray() : [];
+    public object[] References(bool includeDeclaration, CancellationToken token)
+    {
+        if (Target() is not { } target) return [];
+        var sites = Occurrences(target, token).Skip(includeDeclaration ? 0 : 1);
+        if (File.Exists(_file.Project)) sites = sites.Concat(new ProjectSources(language, token).References(target, token));
+        return sites.Select(r => Location(r.File, r.Span)).ToArray();
+    }
 
     public object[] Folding()
     {

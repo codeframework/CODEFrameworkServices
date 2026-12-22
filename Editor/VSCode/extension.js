@@ -79,6 +79,17 @@ function activate(context) {
     }
     context.subscriptions.push(
         vscode.languages.registerWorkspaceSymbolProvider({ provideWorkspaceSymbols: search }),
+        vscode.languages.registerDefinitionProvider({ scheme: 'file', language: 'csharp' }, {
+            async provideDefinition(doc, pos, token) {
+                if (!client?.ready || !workspace.isTrusted || !workspace.getWorkspaceFolder(doc.uri)) return
+                const word = doc.getWordRangeAtPosition(pos)
+                if (!word) return
+                const version = doc.version
+                const params = { uri: doc.uri.toString(), text: doc.getText(), position: word.start, name: doc.getText(word) }
+                const result = await client.request('workspace/contractDefinition', params, token)
+                if (result && version === doc.version && !token.isCancellationRequested) return location(result)
+            }
+        }),
         vscode.languages.registerDocumentSymbolProvider(selector, {
             onDidChangeDocumentSymbol: symbolsChanged.event,
             async provideDocumentSymbols(doc, token) {
@@ -162,7 +173,7 @@ function activate(context) {
         try {
             await rpc.request('initialize', { processId: process.pid, rootUri: workspace.workspaceFolders?.[0]?.uri.toString() ?? null,
                 workspaceFolders: workspace.workspaceFolders?.map(f => ({ uri: f.uri.toString(), name: f.name })) ?? null,
-                initializationOptions: { trusted: workspace.isTrusted }, capabilities: {} })
+                initializationOptions: { trusted: workspace.isTrusted, contractLenses: true }, capabilities: {} })
             if (client !== rpc) return
             rpc.send('initialized', {})
             rpc.ready = true

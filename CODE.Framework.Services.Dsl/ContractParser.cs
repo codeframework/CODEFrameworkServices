@@ -301,8 +301,6 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
     private DataMemberDefinition ParseDataMember(DeclarationMetadata metadata, bool inline = false)
     {
         var (propertyType, isRequired, inlineUrl, addedInVersion) = ReadDataMemberModifiers(metadata, inline);
-        var firstToken = Current;
-
         string name;
         string type;
         string? collectionType = null;
@@ -315,7 +313,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         }
         else
         {
-            firstToken = Current;
+            metadata.NameSpan = Current.Span;
             name = ReadIdentifier("a data member name");
             propertyType = NormalizeDataPropertyType(propertyType);
             collectionType = GetCollectionPropertyType(propertyType);
@@ -332,7 +330,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         else if (!Accept(SyntaxKind.CommaToken) && !Accept(SyntaxKind.SemicolonToken) && !Current.IsKind(SyntaxKind.CloseBraceToken))
             throw Error("Expected ',', ';', or '}' after the inline data member.");
 
-        return new DataMemberDefinition(type, name, initializer, typeReference, constructedType, identifierDefault, firstToken.Span, isRequired, inlineUrl, addedInVersion, metadata);
+        return new DataMemberDefinition(type, name, initializer, typeReference, constructedType, identifierDefault, metadata.NameSpan, isRequired, inlineUrl, addedInVersion, metadata);
     }
 
     private (TypeSyntax Type, bool Required, (int Sequence, TextSpan Span)? InlineUrl, string? AddedInVersion) ReadDataMemberModifiers(DeclarationMetadata metadata, bool inline)
@@ -344,6 +342,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         while (true)
         {
             var span = Current.Span;
+            metadata.NameSpan = span;
             var version = ReadDataMemberVersion();
             var type = version == null ? ReadDataType() : null;
             if (type != null && (type is not IdentifierNameSyntax || AtDataMemberSuffix(inline)))

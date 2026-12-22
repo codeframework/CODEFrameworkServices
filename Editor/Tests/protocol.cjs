@@ -131,8 +131,9 @@ async function project(t, code, cs) {
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
     fs.writeFileSync(path.join(dir, 'Contracts.csproj'), '<Project Sdk="Microsoft.NET.Sdk"/>')
     fs.writeFileSync(path.join(dir, 'Consumer.cs'), cs)
-    const rootUri = pathToFileURL(dir).href
-    const document = { uri: pathToFileURL(path.join(dir, 'Service.codecontract')).href, version: 1 }
+    const editorUri = file => pathToFileURL(file).href.replace(/^file:\/\/\/([a-z]):/i, 'file:///$1%3A')
+    const rootUri = editorUri(dir)
+    const document = { uri: editorUri(path.join(dir, 'Service.codecontract')), version: 1 }
     const rpc = new Rpc(dll, () => {}, () => {}, () => {})
     t.after(() => rpc.stop())
     await rpc.request('initialize', { workspaceFolders: [{ uri: rootUri }], initializationOptions: { trusted: true } })
@@ -166,6 +167,10 @@ test('rename distinguishes conventional and explicit message types', { timeout: 
     const implied = await ask('rename', 1, 4, { newName: 'GetProduct' })
     assert.deepEqual(implied.documentChanges[0].edits.map(e => e.newText), ['GetProduct', 'GetProductRequest', 'GetProductResponse'])
     assert.equal(implied.documentChanges[1].edits.length, 2)
+    const references = await ask('references', 1, 4, { context: { includeDeclaration: false } })
+    assert.equal(references.length, 1)
+    assert.match(references[0].uri, /Consumer.cs$/)
+    assert.match((await ask('codeLens', 0, 0))[0].command.title, /1 local C# references/)
     const explicit = await ask('rename', 2, 17, { newName: 'GetThird' })
     assert.deepEqual(explicit.documentChanges[0].edits.map(e => e.newText), ['GetThird'])
 })
@@ -193,4 +198,70 @@ test('scaffold snippets parse as contracts', { timeout: 10000 }, async t => {
         open(rpc, name, name === 'CRUD operations' ? 'contract IItems {\n' + text + '\n}' : text)
         assert.match(await query(rpc, 'contractPreview', name, 0, 0), /class ItemRequest|interface IItems/)
     }
+})
+
+test('concurrent requests keep their original document snapshot', { timeout: 10000 }, async t => {
+    const rpc = await session(t)
+    open(rpc, 'Race', 'data Initial { }')
+    const results = []
+    for (let version = 2; version <= 12; version++) {
+        change(rpc, 'Race', version, 'data Item' + version + ' { }')
+        results.push(query(rpc, 'documentSymbol', 'Race', 0, 0).then(items => assert.equal(items[0].name, 'Item' + version)))
+    }
+    await Promise.all(results)
+})
+
+test('malformed frame closes the transport without logging source', { timeout: 5000 }, async () => {
+    const child = require('node:child_process').spawn('dotnet', [dll], { windowsHide: true })
+    let log = ''
+    child.stderr.on('data', data => { log += data })
+    const exit = new Promise(resolve => child.on('close', resolve))
+    child.stdin.end('Content-Length: -1\r\n\r\nprivate-contract-text')
+    assert.equal(await exit, 1)
+    assert.doesNotMatch(log, /private-contract-text/)
+})
+
+test('safe inline extraction and missing imports', { timeout: 10000 }, async t => {
+    const rpc = await session(t)
+    open(rpc, 'Catalog', 'contract ICatalog {\n GetItem({ inline id Id });\n}')
+    const actions = await query(rpc, 'codeAction', 'Catalog', 1, 3, { range: { start: { line: 1, character: 3 } } })
+    assert.equal(actions.find(a => a.title === 'Extract GetItemRequest').edit.changes[uri('Catalog')].length, 2)
+    open(rpc, 'Shared', 'namespace Other\ndata Product { }')
+    open(rpc, 'Order', 'data Order {\n Product Item;\n}')
+    const fixes = await query(rpc, 'codeAction', 'Order', 1, 3, { range: { start: { line: 1, character: 3 } } })
+    assert.ok(fixes.some(a => a.title === 'Import Other'))
+    assert.ok(fixes.some(a => a.title === 'Use Other.Product'))
+})
+
+test('duplicate declaration errors point to DSL identifiers', { timeout: 10000 }, async t => {
+    let accept
+    const report = new Promise(resolve => { accept = resolve })
+    const rpc = await session(t, (method, item) => {
+        if (method === 'textDocument/publishDiagnostics' && item.uri === uri('Duplicates')) accept(item)
+    })
+    open(rpc, 'Duplicates', 'data Customer { Name; Name; }')
+    open(rpc, 'Other', 'data Customer { int Count; }')
+    const items = (await report).diagnostics
+    assert.deepEqual(items.map(d => d.code), ['CS0101', 'CS0102'])
+    assert.deepEqual(items.map(d => d.range.start.character), [5, 22])
+})
+
+test('C# definition resolves the sample project reference and leaves a local type alone', { timeout: 15000 }, async t => {
+    const rpc = new Rpc(dll, () => {}, () => {}, () => {})
+    t.after(() => rpc.stop())
+    const root = path.resolve(__dirname, '../..')
+    const file = path.join(root, 'Sample.Services.Implementation/SampleDslService.cs')
+    const uri = pathToFileURL(file).href
+    const text = require('node:fs').readFileSync(file, 'utf8')
+    await rpc.request('initialize', { initializationOptions: { trusted: true }, workspaceFolders: [{ uri: pathToFileURL(root).href }] })
+    rpc.send('initialized', {})
+    const name = 'ISampleDslService'
+    const lines = text.split(/\r?\n/)
+    const line = lines.findIndex(l => l.includes(name))
+    const position = { line, character: lines[line].indexOf(name) }
+    const result = await rpc.request('workspace/contractDefinition', { uri, text, position, name })
+    assert.match(result.uri, /Sample.Contracts\/ISampleDslService.codecontract$/)
+    assert.equal(result.range.start.character, 9)
+    const shadow = text + '\npublic interface ISampleDslService {}'
+    assert.equal(await rpc.request('workspace/contractDefinition', { uri, text: shadow, position, name }), null)
 })

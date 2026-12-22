@@ -55,6 +55,11 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Editor Extensions", "Editor Extensions", "{4EFBCF67-6C43-BE76-726C-485684F42C6C}"
 	ProjectSection(SolutionItems) = preProject
 		Editor\Package.ps1 = Editor\Package.ps1
+		Editor\Verify.ps1 = Editor\Verify.ps1
+		Editor\Tests\host.cjs = Editor\Tests\host.cjs
+		Editor\Tests\performance.cjs = Editor\Tests\performance.cjs
+		Editor\Tests\protocol.cjs = Editor\Tests\protocol.cjs
+		Editor\Tests\VisualStudio.ps1 = Editor\Tests\VisualStudio.ps1
 		Editor\VSCode\extension.js = Editor\VSCode\extension.js
 		Editor\VSCode\preview.js = Editor\VSCode\preview.js
 		Editor\VSCode\rpc.js = Editor\VSCode\rpc.js

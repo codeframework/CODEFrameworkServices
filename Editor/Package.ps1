@@ -7,8 +7,23 @@ $assets = Join-Path $PSScriptRoot '../CODE.Framework.Services.Dsl/Editor'
 $out = Join-Path $PSScriptRoot 'bin'
 $stage = Join-Path $PSScriptRoot "obj/$([guid]::NewGuid())"
 $server = Join-Path $stage 'publish'
+$version = ([xml](Get-Content "$PSScriptRoot/VisualStudio/extension.vsixmanifest" -Raw)).PackageManifest.Metadata.Identity.Version
 dotnet publish "$PSScriptRoot/LanguageServer" -c Release -o $server -p:NuGetAudit=false
 if ($LASTEXITCODE) { throw 'Server publish failed.' }
+$notices = Join-Path $server 'Notices'
+[void][IO.Directory]::CreateDirectory($notices)
+Copy-Item "$PSScriptRoot/../LICENSE" "$notices/CODE.Framework.txt"
+Copy-Item "$assets/../licenses/Markdig.txt" $notices
+$restore = Get-Content "$PSScriptRoot/LanguageServer/obj/project.assets.json" -Raw | ConvertFrom-Json -AsHashtable
+foreach ($library in $restore.libraries.Keys | Where-Object { $_ -match '^Microsoft.CodeAnalysis.(Common|CSharp)/' }) {
+    foreach ($folder in $restore.packageFolders.Keys) {
+        $notice = Join-Path $folder $restore.libraries[$library].path 'ThirdPartyNotices.rtf'
+        if (Test-Path $notice) {
+            Copy-Item $notice "$notices/$($library.Split('/')[0]).rtf"
+            break
+        }
+    }
+}
 [void][IO.Directory]::CreateDirectory($out)
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
@@ -28,6 +43,9 @@ function Save-ExtensionPackage($Root, $Name) {
     $package = "$out/$Name.vsix"
     [IO.Compression.ZipFile]::CreateFromDirectory($Root, "$stage/$Name.vsix")
     Copy-Item -LiteralPath "$stage/$Name.vsix" -Destination $package -Force
+    $release = Join-Path $out $version
+    [void][IO.Directory]::CreateDirectory($release)
+    Copy-Item -LiteralPath $package -Destination "$release/$Name.vsix" -Force
     Write-Host "$package ($((Get-Item $package).Length) bytes)"
 }
 
@@ -39,7 +57,9 @@ if ($Editor -ne 'VisualStudio') {
     Copy-Item "$assets/Syntaxes/*.json" "$ext/Syntaxes"
     Copy-Item "$assets/*.json","$PSScriptRoot/VSCode/*" $ext
     $manifest = Get-Content "$assets/package.json" -Raw | ConvertFrom-Json
-    $manifest.version = ([xml](Get-Content "$PSScriptRoot/VisualStudio/extension.vsixmanifest" -Raw)).PackageManifest.Metadata.Identity.Version
+    $manifest.version = $version
+    $manifest.description = 'Edit CODE Framework service contracts with live diagnostics, completion, navigation and previews.'
+    $manifest | Add-Member capabilities @{untrustedWorkspaces=@{supported='limited';description='Only open files are analyzed in restricted mode.'}}
     $manifest | Add-Member main './extension.js'
     $manifest.contributes.languages[0] | Add-Member icon @{ light='./contract.svg'; dark='./contract.svg' }
     $manifest | Add-Member activationEvents @('workspaceContains:**/*.codecontract','onLanguage:codecontract')
@@ -78,7 +98,7 @@ if ($Editor -ne 'VSCode') {
     $vs = & $vswhere -latest -property installationPath
     if (!$vs) { throw 'Visual Studio installation required to build the Visual Studio VSIX.' }
     $root = "$stage/vs"
-    dotnet build "$PSScriptRoot/VisualStudio" -c Release -p:BuildVsix=true "-p:IdePath=$vs\Common7\IDE" -p:NuGetAudit=false
+    dotnet build "$PSScriptRoot/VisualStudio" -c Release -p:BuildVsix=true -p:BaseIntermediateOutputPath=obj/vsix/ "-p:IdePath=$vs\Common7\IDE" -p:NuGetAudit=false
     if ($LASTEXITCODE) { throw 'Visual Studio client build failed.' }
     [void][IO.Directory]::CreateDirectory($root)
     Copy-Item "$PSScriptRoot/VisualStudio/bin/Release/net48/CODE.Framework.Services.Dsl.VisualStudio.dll","$PSScriptRoot/VisualStudio/extension.vsixmanifest","$PSScriptRoot/VisualStudio/Contract.pkgdef" $root

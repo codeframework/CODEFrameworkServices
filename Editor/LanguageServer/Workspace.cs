@@ -51,10 +51,25 @@ internal sealed class Workspace
     private readonly Dictionary<string, Document> _open = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private string[] _roots = [];
 
+    internal static string LocalPath(Uri address)
+    {
+        var path = address.LocalPath;
+        if (OperatingSystem.IsWindows() && path.Length > 3 && path[0] == '/' && char.IsAsciiLetter(path[1]) && path[2] == ':')
+            return Path.GetFullPath(path[1..]);
+        return path;
+    }
+
     public void Configure(JsonNode? options)
     {
+        if ((bool?)options?["initializationOptions"]?["useSolutionRoot"] == true)
+        {
+            if (Uri.TryCreate((string?)options?["rootUri"], UriKind.Absolute, out var solution) && solution.IsFile && !solution.IsUnc && Directory.Exists(LocalPath(solution)))
+                _roots = [LocalPath(solution)];
+            return;
+        }
+
         if ((bool?)options?["initializationOptions"]?["trusted"] != true) return;
-        _roots = options?["workspaceFolders"]?.AsArray().Select(folder => new Uri((string)folder!["uri"]!)).Where(uri => uri.IsFile && !uri.IsUnc).Select(uri => uri.LocalPath).ToArray() ?? [];
+        _roots = options?["workspaceFolders"]?.AsArray().Select(folder => new Uri((string)folder!["uri"]!)).Where(uri => uri.IsFile && !uri.IsUnc).Select(LocalPath).ToArray() ?? [];
     }
 
     public string? Update(string method, JsonNode? parameters)
@@ -62,7 +77,7 @@ internal sealed class Workspace
         if (method is not ("textDocument/didOpen" or "textDocument/didChange" or "textDocument/didClose" or "textDocument/didSave")) return null;
         var item = parameters?["textDocument"];
         if (item?["uri"]?.GetValue<string>() is not { } uri || !Uri.TryCreate(uri, UriKind.Absolute, out var address) || !address.IsFile) return null;
-        var path = address.LocalPath;
+        var path = LocalPath(address);
         if (!path.EndsWith(".codecontract", StringComparison.OrdinalIgnoreCase)) return null;
         if (method == "textDocument/didClose") return _open.Remove(path) ? uri : null;
         if (method == "textDocument/didSave") return "";
@@ -92,6 +107,21 @@ internal sealed class Workspace
         return directory;
     }
 
+    public IEnumerable<string> ProjectsFor(string path)
+    {
+        var project = ProjectFor(path);
+        if (!File.Exists(project)) yield break;
+        yield return project;
+        foreach (var reference in XDocument.Load(project).Descendants("ProjectReference"))
+        {
+            if ((string?)reference.Attribute("ReferenceOutputAssembly") == "false") continue;
+            var value = (string?)reference.Attribute("Include");
+            if (value == null || value.Contains("$(") || !value.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)) continue;
+            var full = Path.GetFullPath(value.Replace('\\', Path.DirectorySeparatorChar), Path.GetDirectoryName(project)!);
+            if (_roots.Any(r => Inside(r, full)) && File.Exists(full)) yield return full;
+        }
+    }
+
     private static bool Inside(string root, string path)
     {
         var relative = Path.GetRelativePath(root, path);
@@ -99,6 +129,13 @@ internal sealed class Workspace
     }
 
     public Document[] Snapshot() => _open.Values.ToArray();
+
+    public Workspace Copy()
+    {
+        var copy = new Workspace { _roots = _roots };
+        foreach (var pair in _open) copy._open.Add(pair.Key, pair.Value);
+        return copy;
+    }
 
     internal static IEnumerable<string> SourceFiles(string project, CancellationToken token)
     {
@@ -144,7 +181,7 @@ internal sealed class Workspace
 
     internal static (Document[] Files, string? Namespace) Load(IEnumerable<Document> buffers, CancellationToken token)
     {
-        var files = buffers.ToDictionary(d => new Uri(d.Uri).LocalPath, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var files = buffers.ToDictionary(d => LocalPath(new Uri(d.Uri)), OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         var project = files.Values.First().Project;
         string? root = null;
         if (File.Exists(project))
@@ -156,19 +193,9 @@ internal sealed class Workspace
                 if (root.Contains("$(")) root = null;
                 if (!xml.Descendants("EnableDefaultCodeContractItems").Any(e => e.Value == "false") && !xml.Descendants("CodeContractFileExcludes").Any())
                 {
-                    var queue = new Stack<string>();
-                    queue.Push(Path.GetDirectoryName(project)!);
-                    while (queue.TryPop(out var folder))
+                    foreach (var path in Enumerate(Path.GetDirectoryName(project)!, "*.codecontract", token, true))
                     {
-                        token.ThrowIfCancellationRequested();
-                        foreach (var file in new DirectoryInfo(folder).EnumerateFileSystemInfos())
-                        {
-                            if (file.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
-                            if (file is DirectoryInfo child && file.Name is not ("bin" or "obj") && !file.Name.StartsWith('.') && child.GetFiles("*.csproj").Length == 0)
-                                queue.Push(child.FullName);
-                            if (file is FileInfo source && source.Extension.Equals(".codecontract", StringComparison.OrdinalIgnoreCase) && !files.ContainsKey(source.FullName))
-                                files.Add(source.FullName, new Document(new Uri(source.FullName).AbsoluteUri, SourceText.From(File.ReadAllText(source.FullName)), null, project));
-                        }
+                        if (!files.ContainsKey(path)) files.Add(path, new Document(new Uri(path).AbsoluteUri, SourceText.From(File.ReadAllText(path)), null, project));
                     }
                 }
             }
@@ -189,6 +216,13 @@ internal sealed class Workspace
         {
             var (files, root) = Load(group, token);
             var defaults = DataClassDefaults.Find(files.Select(f => f.Definition).OfType<ContractFile>(), root, token);
+            var declarations = files.Select(f => f.Definition).OfType<ContractFile>().SelectMany(model =>
+            {
+                var ns = DataClassDefaults.NormalizeNamespace(model.DeclaredNamespace ?? root);
+                var types = model.DataTypes.Select(t => (t.Name, t.Metadata)).Concat(model.Enums.Select(t => (t.Name, t.Metadata)));
+                if (model.Contract != null) types = types.Append((model.Contract.Name, model.Contract.Metadata));
+                return types.Select(t => (Name: DataClassDefaults.Qualify(ns, t.Name), t.Metadata));
+            }).ToLookup(t => t.Name);
             foreach (var file in group)
             {
                 token.ThrowIfCancellationRequested();
@@ -196,14 +230,29 @@ internal sealed class Workspace
                 void Report(TextSpan span, string code, string message) => diagnostics.Add(new { range = file.Range(span), severity = 1, source = "CODE Framework", code, message });
 
                 if (file.Error is { } error) Report(error.Span, "CODESVC001", error.Message);
-                if (file.Definition is { } model && defaults.HasCircularDefaults)
+                if (file.Definition is { } model)
                 {
                     var ns = DataClassDefaults.NormalizeNamespace(model.DeclaredNamespace ?? root);
-                    foreach (var data in model.DataTypes)
-                    foreach (var member in data.Members)
+                    void CheckType(string name, DeclarationMetadata metadata)
                     {
-                        if (!defaults.IsCircular(DataClassDefaults.Qualify(ns, data.Name), member.Name)) continue;
-                        Report(member.NameSpan, "CODESVC002", $"The implicit initializer of '{data.Name}.{member.Name}' would recursively construct data instances. Set a property in the cycle explicitly to null.");
+                        var fullName = DataClassDefaults.Qualify(ns, name);
+                        if (!metadata.NameSpan.IsEmpty && declarations[fullName].Skip(1).Any())
+                            Report(metadata.NameSpan, "CS0101", $"Duplicate contract type '{fullName}'.");
+                    }
+
+                    if (model.Contract != null) CheckType(model.Contract.Name, model.Contract.Metadata);
+                    foreach (var value in model.Enums) CheckType(value.Name, value.Metadata);
+                    foreach (var data in model.DataTypes)
+                    {
+                        CheckType(data.Name, data.Metadata);
+                        var names = new HashSet<string>();
+                        foreach (var member in data.Members)
+                        {
+                            if (!names.Add(member.Name.TrimStart('@'))) Report(member.NameSpan, "CS0102", $"Duplicate member '{data.Name}.{member.Name}'.");
+                            if (!defaults.IsCircular(DataClassDefaults.Qualify(ns, data.Name), member.Name)) continue;
+                            var message = $"The implicit initializer of '{data.Name}.{member.Name}' would recursively construct data instances. Set a property in the cycle explicitly to null.";
+                            Report(member.NameSpan, "CODESVC002", message);
+                        }
                     }
                 }
 
