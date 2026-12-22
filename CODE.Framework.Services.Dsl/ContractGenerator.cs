@@ -27,7 +27,8 @@ public sealed class ContractGenerator : IIncrementalGenerator
         {
             provider.GlobalOptions.TryGetValue("build_property.RootNamespace", out var rootNamespace);
             provider.GlobalOptions.TryGetValue("build_property.ProjectDir", out var projectDirectory);
-            return (RootNamespace: rootNamespace, Directory: projectDirectory);
+            provider.GlobalOptions.TryGetValue("build_property.MapCodeContractDiagnostics", out var mapping);
+            return (RootNamespace: rootNamespace, Directory: projectDirectory, Map: !string.Equals(mapping, "false", StringComparison.OrdinalIgnoreCase));
         });
 
         var defaults = contracts.Where(static file => file.Definition != null)
@@ -62,7 +63,8 @@ public sealed class ContractGenerator : IIncrementalGenerator
                 }
             }
 
-            var source = ContractEmitter.Emit(file.Definition!, project.RootNamespace, defaults);
+            var path = project.Map ? GetSourcePath(file.Path, project.Directory) : null;
+            var source = ContractEmitter.Emit(file.Definition!, project.RootNamespace, defaults, file.Source, path);
             output.AddSource(GetHintName(file.Path, project.Directory), SourceText.From(source, Encoding.UTF8));
         });
     }
@@ -82,6 +84,13 @@ public sealed class ContractGenerator : IIncrementalGenerator
             var location = Location.Create(file.Path, exception.Span, source.Lines.GetLinePositionSpan(exception.Span));
             return (file.Path, null, null, Diagnostic.Create(InvalidContract, location, exception.Message));
         }
+    }
+
+    private static string? GetSourcePath(string path, string? directory)
+    {
+        if (string.IsNullOrEmpty(directory) || path.IndexOfAny(['"', '\r', '\n', '\u0085', '\u2028', '\u2029']) >= 0) return null;
+        // Roslyn resolves a relative #line path against the generated syntax tree under obj.
+        return System.IO.Path.IsPathRooted(path) ? path : null;
     }
 
     private static string GetHintName(string path, string? projectDirectory)

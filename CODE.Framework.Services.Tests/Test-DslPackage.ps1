@@ -104,6 +104,18 @@ Write-Fixture (Join-Path $client 'Standalone.codecontract') 'must not be compile
 Push-Location $work
 try {
     Invoke-DotNet restore $consumerProject --packages $packages --configfile $config --disable-build-servers '-p:NuGetAudit=false'
+    $invalid = Join-Path $contracts 'Nested/Invalid.codecontract'
+    Write-Fixture $invalid "data Broken {`n    UnknownType Value;`n}"
+    $failure = & dotnet build (Join-Path $contracts 'Contracts.csproj') -c $BuildConfiguration --no-restore --disable-build-servers 2>&1 | Out-String
+    $expectedPath = [regex]::Escape([IO.Path]::GetFullPath($invalid))
+    if (!$LASTEXITCODE -or $failure -notmatch "$expectedPath\(2,\d+\): error CS0246") {
+        throw "Expected the missing type diagnostic on the second contract line. $failure"
+    }
+    $unmapped = & dotnet build (Join-Path $contracts 'Contracts.csproj') -c $BuildConfiguration --no-restore --disable-build-servers '-p:MapCodeContractDiagnostics=false' 2>&1 | Out-String
+    if (!$LASTEXITCODE -or $unmapped -notmatch '\.g\.cs\(\d+,\d+\): error CS0246') {
+        throw "Expected the opt-out to retain the generated location. $unmapped"
+    }
+    Write-Fixture $invalid 'data Fixed { int Value; }'
     Invoke-DotNet run --project $consumerProject --no-restore --disable-build-servers -c $BuildConfiguration
 
     Write-Fixture (Join-Path $contracts 'ManualOnly.codecontract') 'must not be compiled'

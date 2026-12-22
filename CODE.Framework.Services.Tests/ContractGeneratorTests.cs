@@ -1880,6 +1880,28 @@ public class ContractGeneratorTests
         Assert.Equal(IncrementalStepRunReason.Cached, Assert.Single(parseStep.Outputs).Reason);
     }
 
+    [Theory]
+    [InlineData("contract ITest {\n    Fetch;\n}", 1)]
+    [InlineData("data Item {\n    MissingType Value;\n}", 1)]
+    [InlineData("data Item : MissingType { }", 0)]
+    [InlineData("contract ITest {\n    { MissingType Value } Fetch({ });\n}", 1)]
+    public void MapsGeneratedTypeErrorsBackToProjectContracts(string text, int line)
+    {
+        var file = new ContractText("/contracts/Views/Test File.codecontract", text);
+        var driver = CreateDriver(file, SurveyNamespace).WithUpdatedAnalyzerConfigOptions(new ProjectOptionsProvider(SurveyNamespace, "/contracts/"));
+        driver.RunGeneratorsAndUpdateCompilation(CreateCompilation(), out var compilation, out var errors);
+        Assert.Empty(errors);
+        var diagnostics = compilation.GetDiagnostics().Where(d => d.Id == "CS0246").ToArray();
+        Assert.NotEmpty(diagnostics);
+        foreach (var diagnostic in diagnostics)
+        {
+            Assert.EndsWith(".g.cs", diagnostic.Location.GetLineSpan().Path);
+            var mapped = diagnostic.Location.GetMappedLineSpan();
+            Assert.Equal(file.Path, mapped.Path);
+            Assert.Equal(line, mapped.StartLinePosition.Line);
+        }
+    }
+
     private static GeneratorDriver CreateDriver(ContractText input, string rootNamespace, params ContractText[] otherInputs) =>
         CSharpGeneratorDriver.Create(
             generators: [new ContractGenerator().AsSourceGenerator()],
@@ -1912,20 +1934,25 @@ public class ContractGeneratorTests
         public override SourceText GetText(CancellationToken cancellationToken = default) => _text;
     }
 
-    private sealed class ProjectOptionsProvider(string rootNamespace) : AnalyzerConfigOptionsProvider
+    private sealed class ProjectOptionsProvider(string rootNamespace, string projectDirectory = null) : AnalyzerConfigOptionsProvider
     {
-        public override AnalyzerConfigOptions GlobalOptions { get; } = new ProjectOptions(rootNamespace);
+        public override AnalyzerConfigOptions GlobalOptions { get; } = new ProjectOptions(rootNamespace, projectDirectory);
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => GlobalOptions;
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => GlobalOptions;
     }
 
-    private sealed class ProjectOptions(string rootNamespace) : AnalyzerConfigOptions
+    private sealed class ProjectOptions(string rootNamespace, string projectDirectory) : AnalyzerConfigOptions
     {
         public override bool TryGetValue(string key, out string value)
         {
-            value = key == "build_property.RootNamespace" ? rootNamespace : null;
+            value = key switch
+            {
+                "build_property.RootNamespace" => rootNamespace,
+                "build_property.ProjectDir" => projectDirectory,
+                _ => null
+            };
             return value != null;
         }
     }
