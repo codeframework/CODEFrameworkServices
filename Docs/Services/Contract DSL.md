@@ -421,7 +421,7 @@ Visual Studio and VS Code include support for TextMate grammars. The installer a
 
 In a `.codecontract` file, use the editor's completion list (`Ctrl+Space` with standard shortcuts) for snippets such as `using`, `using-alias`, `using-static`, `data`, `enum`, `property`, `property-typed`, `property-data`, `property-list`, `property-guid`, `property-bool`, `property-datetime`, `property-datetime-current`, `property-bound`, `property-enum`, `optional`, `required`, and `response`. Use `verb` to insert an explicit REST verb, and `property-url-named` or `property-url-inline` for REST URL properties. These completions insert DSL syntax with editable placeholders.
 
-Enter enum member names manually in `.codecontract` files. Typing `=` or `SurveyStatus.` does not open a list of enum members in the DSL. Normal C# IntelliSense can list the members of the generated enum when you use it in a `.cs` file.
+With the syntax-only installer, enter enum member names manually in `.codecontract` files. The [editor extensions](Editor.md) also offer enum values after `=` or `SurveyStatus.` when the DSL declaration is available. Normal C# IntelliSense can list the members of the generated enum in a `.cs` file.
 
 ## Highlight contract examples on the web
 

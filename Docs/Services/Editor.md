@@ -32,4 +32,18 @@ data Address { Customer Owner; }
 
 With a trusted VS Code folder, the server looks for a single enclosing C# project and reads default contract files and a literal RootNamespace. It skips nested projects and build output. Without that context, including the initial Visual Studio adapter, it groups open contracts by directory. Keep related files open in this mode. Imported MSBuild properties, linked files and custom item lists require build verification. Compiler diagnostics in generated C# keep their original locations. The editor does not redirect arbitrary compiler errors.
 
+## Discover types and operations
+
+In preview 0.3, type the equals sign again or invoke completion after SurveyStatus. in this example. The server offers Draft and Published, with member documentation when supplied.
+
+```codecontract
+enum SurveyStatus { Draft, Published }
+data Survey
+{
+    SurveyStatus Status = Draft;
+}
+```
+
+Hover over inline, the synchronous marker or an operation name. The operation shows the generated request, return type and inferred REST method and name. Complex attribute expressions and host URL configuration can require a build to resolve. Completion works best with one declaration per line and accessible DSL types. The syntax-only installer continues to provide snippets.
+
 <!-- guide-end -->
