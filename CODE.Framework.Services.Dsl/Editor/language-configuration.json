@@ -6,5 +6,11 @@
     ["{", "}"],
     ["[", "]"],
     ["(", ")"]
-  ]
+  ],
+  "autoClosingPairs": [["{", "}"], ["[", "]"], ["(", ")"], ["\"", "\""]],
+  "indentationRules": {
+    "increaseIndentPattern": "^.*\\{[^}]*$",
+    "decreaseIndentPattern": "^\\s*\\}"
+  },
+  "folding": { "markers": { "start": "^\\s*---\\s+\\S", "end": "^\\s*---\\s*$" } }
 }

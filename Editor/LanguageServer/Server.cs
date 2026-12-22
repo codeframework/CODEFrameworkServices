@@ -1,0 +1,88 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace CODE.Framework.Services.Dsl.LanguageServer;
+
+internal sealed class Server
+{
+    private readonly SemaphoreSlim _writer = new(1);
+    private bool _initialized;
+    private bool _shutdown;
+
+    public async Task<int> RunAsync(Stream input, Stream output)
+    {
+        Console.Error.WriteLine("Contract language server started.");
+        using var reader = new BufferedStream(input);
+        while (await ReadAsync(reader) is { } message)
+        {
+            var method = message["method"]?.GetValue<string>();
+            if (method == "exit") return _shutdown ? 0 : 1;
+            if (message["id"] is not { } id || method == null) continue;
+
+            if (_shutdown || (!_initialized && method != "initialize"))
+                await ErrorAsync(output, id, _shutdown ? -32600 : -32002, "Server is not running.");
+            else if (method == "initialize" && !_initialized)
+            {
+                _initialized = true;
+                var capabilities = new { textDocumentSync = 1 };
+                await ReplyAsync(output, id, new { capabilities, serverInfo = new { name = "CODE Framework Contracts" } });
+            }
+            else if (method == "shutdown")
+            {
+                _shutdown = true;
+                await ReplyAsync(output, id, null);
+            }
+            else
+                await ErrorAsync(output, id, -32601, "Unknown method.");
+        }
+
+        return _shutdown ? 0 : 1;
+    }
+
+    private static async Task<JsonNode?> ReadAsync(Stream input)
+    {
+        var header = new byte[8192];
+        var length = 0;
+        while (length < header.Length)
+        {
+            if (await input.ReadAsync(header.AsMemory(length, 1)) == 0)
+            {
+                if (length == 0) return null;
+                throw new EndOfStreamException();
+            }
+
+            length++;
+            if (length < 4 || !header.AsSpan(length - 4, 4).SequenceEqual("\r\n\r\n"u8)) continue;
+            var fields = Encoding.ASCII.GetString(header, 0, length).Split("\r\n");
+            var field = fields.FirstOrDefault(line => line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
+            if (field == null || !int.TryParse(field[15..], out var size) || size is <= 0 or > 33554432) throw new InvalidDataException();
+
+            var body = new byte[size];
+            await input.ReadExactlyAsync(body);
+            return JsonNode.Parse(body) as JsonObject ?? throw new InvalidDataException();
+        }
+
+        throw new InvalidDataException();
+    }
+
+    private Task ReplyAsync(Stream output, JsonNode id, object? result) => WriteAsync(output, new { jsonrpc = "2.0", id, result });
+
+    private Task ErrorAsync(Stream output, JsonNode id, int code, string message) => WriteAsync(output, new { jsonrpc = "2.0", id, error = new { code, message } });
+
+    private async Task WriteAsync(Stream output, object message)
+    {
+        var body = JsonSerializer.SerializeToUtf8Bytes(message);
+        await _writer.WaitAsync();
+        try
+        {
+            await output.WriteAsync(Encoding.ASCII.GetBytes($"Content-Length: {body.Length}\r\n\r\n"));
+            await output.WriteAsync(body);
+            await output.FlushAsync();
+        }
+        finally
+        {
+            _writer.Release();
+        }
+    }
+}

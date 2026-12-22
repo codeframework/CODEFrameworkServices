@@ -1,6 +1,7 @@
 param(
     [ValidateSet('Both', 'VisualStudio', 'VSCode')]
-    [string]$Editor = 'Both'
+    [string]$Editor = 'Both',
+    [string]$BundleDirectory
 )
 
 $profileDirectory = [Environment]::GetFolderPath('UserProfile')
@@ -10,6 +11,7 @@ $snippetFile = 'codecontract.snippets.json'
 
 if ($Editor -in 'Both', 'VisualStudio') {
     $visualStudioBundle = Join-Path $profileDirectory '.vs/Extensions/CodeContract'
+    if ($BundleDirectory) { $visualStudioBundle = $BundleDirectory }
     $visualStudioSyntaxes = Join-Path $visualStudioBundle 'Syntaxes'
     [void][IO.Directory]::CreateDirectory($visualStudioSyntaxes)
     Copy-Item -LiteralPath $grammarSource -Destination (Join-Path $visualStudioSyntaxes $grammarFile) -Force -ErrorAction Stop

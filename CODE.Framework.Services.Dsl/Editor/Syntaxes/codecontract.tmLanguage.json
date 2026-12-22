@@ -117,6 +117,8 @@
     "data-value": {
       "patterns": [
         { "name": "constant.language.empty.codecontract", "match": "''" },
+        { "name": "keyword.control.expression.codecontract", "match": "\\b(?:new|typeof|nameof|default)\\b" },
+        { "name": "entity.name.function.codecontract", "match": "@?[\\p{L}_]\\w*(?=[ \\t]*\\()" },
         { "include": "#attribute-values" },
         { "begin": "\\{", "end": "\\}", "patterns": [{ "include": "#data-value" }] },
         { "begin": "\\(", "end": "\\)", "patterns": [{ "include": "#data-value" }] },
@@ -257,6 +259,8 @@
       },
       "patterns": [
         { "include": "#comments" },
+        { "name": "keyword.control.expression.codecontract", "match": "\\b(?:new|typeof|nameof|default)\\b" },
+        { "name": "entity.name.function.codecontract", "match": "@?[\\p{L}_]\\w*(?=[ \\t]*\\()" },
         { "include": "#attribute-values" },
         {
           "name": "entity.name.type.attribute.codecontract",
@@ -340,6 +344,7 @@
             "3": { "name": "punctuation.separator.key-value.codecontract" },
             "4": { "name": "keyword.operator.literal-block.codecontract" }
           },
+          "contentName": "string.unquoted.documentation.codecontract",
           "patterns": [{ "include": "#markdown" }]
         },
         {
@@ -350,6 +355,7 @@
             "2": { "name": "entity.name.tag.documentation.codecontract" },
             "3": { "name": "punctuation.separator.key-value.codecontract" }
           },
+          "contentName": "string.unquoted.documentation.codecontract",
           "patterns": [{ "include": "#markdown" }]
         },
         {
@@ -359,6 +365,7 @@
             "1": { "name": "entity.name.tag.documentation.codecontract" },
             "2": { "name": "punctuation.separator.key-value.codecontract" }
           },
+          "contentName": "string.unquoted.documentation.codecontract",
           "patterns": [{ "include": "#markdown-inline" }]
         }
       ]

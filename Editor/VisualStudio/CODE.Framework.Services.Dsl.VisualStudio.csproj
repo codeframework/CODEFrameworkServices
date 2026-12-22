@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework Condition="'$(BuildVsix)' != 'true'">net10.0</TargetFramework>
+    <TargetFramework Condition="'$(BuildVsix)' == 'true'">net48</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <IsPackable>false</IsPackable>
+    <MicrosoftExtensions>$(IdePath)\CommonExtensions\Microsoft</MicrosoftExtensions>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(BuildVsix)' == 'true'">
+    <Compile Include="Client.cs" />
+    <Reference Include="System.ComponentModel.Composition" />
+    <Reference Include="$(MicrosoftExtensions)\LanguageServer\Microsoft.VisualStudio.LanguageServer.Client.dll" Private="false" />
+    <Reference Include="$(MicrosoftExtensions)\Editor\Microsoft.VisualStudio.CoreUtility.dll" Private="false" />
+    <Reference Include="$(MicrosoftExtensions)\Editor\Microsoft.VisualStudio.Text.Data.dll" Private="false" />
+    <Reference Include="$(IdePath)\PublicAssemblies\Microsoft.VisualStudio.Threading.17.x\Microsoft.VisualStudio.Threading.dll" Private="false" />
+  </ItemGroup>
+</Project>
