@@ -1,4 +1,14 @@
 {
+  "Message pair": {
+    "prefix": "message-pair",
+    "body": ["data ${1:Lookup}Request", "{", "\t$0", "}", "", "data ${1}Response", "{", "}"],
+    "description": "Insert request and response declarations at file scope."
+  },
+  "CRUD operations": {
+    "prefix": "crud",
+    "body": ["{ Name } Get${1:Product}({ inline id Id });", "post { id Id } Create${1}({ Name });", "put { bool Success } Update${1}({ inline id Id; Name });", "{ bool Success } Delete${1}({ inline id Id });"],
+    "description": "Insert four operations inside a service."
+  },
   "Using directive": {
     "prefix": "using",
     "body": "using ${1:System};",

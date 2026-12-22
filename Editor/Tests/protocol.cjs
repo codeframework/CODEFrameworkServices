@@ -169,3 +169,28 @@ test('rename distinguishes conventional and explicit message types', { timeout: 
     const explicit = await ask('rename', 2, 17, { newName: 'GetThird' })
     assert.deepEqual(explicit.documentChanges[0].edits.map(e => e.newText), ['GetThird'])
 })
+
+test('read-only previews follow unsaved changes and report both Save methods', { timeout: 10000 }, async t => {
+    const rpc = await session(t)
+    const sample = require('node:fs').readFileSync(path.resolve(__dirname, '../../Sample.Contracts/ISampleDslService.codecontract'), 'utf8')
+    open(rpc, 'Sample', sample)
+    const routes = await query(rpc, 'contractPreview', 'Sample', 0, 0, { routes: true })
+    assert.match(routes, /POST \/ PUT Customer +SaveCustomer /)
+    assert.match(routes, /\nPUT Customer2 +SaveCustomer2 /)
+    assert.match(await query(rpc, 'contractPreview', 'Sample', 0, 0), /interface ISampleDslService/)
+    assert.ok((await query(rpc, 'codeLens', 'Sample', 0, 0)).length >= 5)
+    change(rpc, 'Sample', 2, 'data Changed { }')
+    assert.match(await query(rpc, 'contractPreview', 'Sample', 0, 0), /class Changed/)
+    change(rpc, 'Sample', 3, 'data Changed {')
+    assert.match(await query(rpc, 'contractPreview', 'Sample', 0, 0), /unavailable/)
+})
+
+test('scaffold snippets parse as contracts', { timeout: 10000 }, async t => {
+    const rpc = await session(t)
+    const catalog = require('../../CODE.Framework.Services.Dsl/Editor/codecontract.snippets.json')
+    for (const name of ['CRUD operations', 'Message pair']) {
+        const text = catalog[name].body.join('\n').replace(/\$\{1(?::\w+)?\}/g, 'Item').replace('$0', '')
+        open(rpc, name, name === 'CRUD operations' ? 'contract IItems {\n' + text + '\n}' : text)
+        assert.match(await query(rpc, 'contractPreview', name, 0, 0), /class ItemRequest|interface IItems/)
+    }
+})

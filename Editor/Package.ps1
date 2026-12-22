@@ -46,7 +46,13 @@ if ($Editor -ne 'VisualStudio') {
     $manifest.contributes | Add-Member commands @(
         @{command='codecontract.restart';title='Restart Contract Server'}
         @{command='codecontract.definition';title='Go to Contract Definition'}
+        @{command='codecontract.generated';title='Preview Generated Contract C#'}
+        @{command='codecontract.routes';title='Preview Contract REST Operations'}
+        @{command='codecontract.scaffold';title='Insert Contract Scaffold'}
     )
+    $manifest.contributes | Add-Member configuration @{title='CODE Framework Contracts'; properties=@{
+        'codecontract.codeLens'=@{type='boolean';default=$false;description='Show REST methods and async behavior above operations.'}
+    }}
     $manifest | ConvertTo-Json -Depth 15 | Set-Content "$ext/package.json" -Encoding utf8
     @"
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">

@@ -44,6 +44,7 @@ internal sealed class Server
                     hoverProvider = true,
                     definitionProvider = true,
                     codeActionProvider = true,
+                    codeLensProvider = new { resolveProvider = false },
                     renameProvider = true,
                     referencesProvider = true,
                     documentSymbolProvider = true,
@@ -86,6 +87,8 @@ internal sealed class Server
                         "textDocument/references" => navigation.References((bool?)parameters["context"]?["includeDeclaration"] == true, token),
                         "textDocument/foldingRange" => navigation.Folding(),
                         "textDocument/codeAction" => new Refactoring(language, navigation).Actions(parameters),
+                        "textDocument/contractPreview" => Preview.Render(language, (bool?)parameters["routes"] == true, token),
+                        "textDocument/codeLens" => Preview.Lenses(language),
                         "textDocument/rename" => new Refactoring(language, navigation).Rename((string)parameters["newName"]!, token),
                         "textDocument/formatting" or "textDocument/rangeFormatting" or "textDocument/onTypeFormatting" => Formatter.Format(language, parameters, token),
                         _ => null

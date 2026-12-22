@@ -17,5 +17,7 @@ exports.run = async () => {
     assert.ok(hover.some(h => h.contents.some(c => c.value.includes('GetCustomerResponse'))))
     const results = await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', doc.uri)
     assert.ok(results?.some(s => s.name === 'ISampleDslService'), 'document symbol')
+    await vscode.commands.executeCommand('codecontract.generated')
+    assert.ok(vscode.workspace.textDocuments.some(d => d.uri.scheme === 'codecontract-preview' && d.getText().includes('interface ISampleDslService')))
     console.log('Contract host passed. Native symbols:', results?.length)
 }

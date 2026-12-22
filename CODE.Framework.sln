@@ -56,6 +56,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Editor Extensions", "Editor
 	ProjectSection(SolutionItems) = preProject
 		Editor\Package.ps1 = Editor\Package.ps1
 		Editor\VSCode\extension.js = Editor\VSCode\extension.js
+		Editor\VSCode\preview.js = Editor\VSCode\preview.js
 		Editor\VSCode\rpc.js = Editor\VSCode\rpc.js
 		Editor\VSCode\contract.svg = Editor\VSCode\contract.svg
 	EndProjectSection

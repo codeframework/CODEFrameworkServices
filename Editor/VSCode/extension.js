@@ -168,6 +168,7 @@ function activate(context) {
             rpc.ready = true
             workspace.textDocuments.forEach(open)
             symbolsChanged.fire()
+            refreshPreviews()
         } catch (error) {
             log.appendLine(error.message)
             rpc.child.kill()
@@ -191,6 +192,7 @@ function activate(context) {
             attempts = 0
             await start()
         }))
+    const refreshPreviews = require('./preview')(context, selector, query)
     return start().then(() => ({ ready: () => client?.ready === true }))
 }
 
