@@ -21,4 +21,15 @@ The first packages used version 0.1.28 to upgrade 0.1.27. On Windows ARM64 the l
 
 In VS Code, check CODE Framework Contracts in Output and run Restart Contract Server. In Visual Studio reopen the IDE after correcting a missing runtime. Grammar and snippet files are packaged separately from the server.
 
+## Diagnose an unsaved contract
+
+Preview 0.2 reports CODESVC001 at the first syntax error in a file and CODESVC002 at a property that would create a recursive default. Select an entry in Problems or Error List to open the DSL location. Try the following in a scratch file, then set Owner explicitly to null to break the cycle.
+
+```codecontract
+data Customer { Address Address; }
+data Address { Customer Owner; }
+```
+
+With a trusted VS Code folder, the server looks for a single enclosing C# project and reads default contract files and a literal RootNamespace. It skips nested projects and build output. Without that context, including the initial Visual Studio adapter, it groups open contracts by directory. Keep related files open in this mode. Imported MSBuild properties, linked files and custom item lists require build verification. Compiler diagnostics in generated C# keep their original locations. The editor does not redirect arbitrary compiler errors.
+
 <!-- guide-end -->
