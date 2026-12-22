@@ -2,6 +2,7 @@
 
 ## 2.4.8
 
+- Added document, selection and on-type formatting with generated output checks.
 - Added contract outline, search, references, folding and definition lookup.
 - Added enum completion and operation Quick Info in the editor previews.
 - Added live DSL syntax and recursive initializer diagnostics to the editor previews.

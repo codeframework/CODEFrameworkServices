@@ -54,4 +54,10 @@ VS Code registers workspace symbols for Ctrl+T. From a C# identifier, run Go to 
 
 Visual Studio receives the language server's document, definition, folding, reference and workspace symbol capabilities. Native Ctrl+T participation and navigation from C# have not been verified there. The VS Code command is specific to that editor.
 
+## Format a contract
+
+Preview 0.5 uses the editor's Format Document and Format Selection commands. Enable format on save or on type in the editor if desired. Typing a semicolon or closing brace can format the current line. For example, int   Count=1; becomes int Count = 1; with indentation inside a data body.
+
+The formatter keeps line endings and blank lines, skips partial selections and leaves incomplete files alone. It checks that the emitted C# stays identical before returning edits. Lines with quoted literals, attributes or comments may remain unchanged. In a known project the server reads indent_style and numeric indent_size from the project-level .editorconfig sections [*], [*.codecontract] and [**/*.codecontract]. Other rules depend on the editor's formatting options.
+
 <!-- guide-end -->
