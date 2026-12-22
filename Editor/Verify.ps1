@@ -44,7 +44,7 @@ $artifacts = foreach ($target in 'VSCode','VisualStudio') {
 $artifacts
 powershell.exe -NoProfile -File "$PSScriptRoot/Tests/VisualStudio.ps1"
 if ($LASTEXITCODE) { throw 'Visual Studio adapter checks failed.' }
-node --test "$PSScriptRoot/Tests/protocol.cjs"
+node --test "$PSScriptRoot/Tests/protocol.cjs" "$PSScriptRoot/Tests/complex.cjs"
 if ($LASTEXITCODE) { throw 'Protocol checks failed.' }
 node "$PSScriptRoot/Tests/performance.cjs"
 if ($LASTEXITCODE) { throw 'Performance checks failed.' }

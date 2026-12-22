@@ -132,7 +132,7 @@ internal sealed class Server
             object? result = method switch
             {
                 "textDocument/completion" => language.Complete(token),
-                "textDocument/hover" => language.Hover(),
+                "textDocument/hover" => language.Hover(token),
                 "textDocument/definition" => navigation.Definition(token),
                 "textDocument/documentSymbol" => navigation.Outline(),
                 "textDocument/references" => navigation.References((bool?)parameters["context"]?["includeDeclaration"] == true, token),

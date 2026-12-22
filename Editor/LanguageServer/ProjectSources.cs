@@ -74,19 +74,35 @@ internal sealed class ProjectSources
     {
         var path = Workspace.LocalPath(new Uri((string)parameters["uri"]!));
         var name = (string)parameters["name"]!;
-        var allowed = workspace.ProjectsFor(path).ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        if (allowed.Count == 0) return null;
-        var candidates = workspace.Search(name, token).Where(s => s.Name == name && allowed.Contains(s.File.Project)).GroupBy(s => s.File.Project).ToArray();
-        if (candidates.Length != 1) return null;
+        var projects = workspace.ProjectsFor(path).ToArray();
+        if (projects.Length == 0) return null;
+        var allowed = projects.ToHashSet(ProjectCatalog.Comparer);
+        var candidates = workspace.Search(name, token).Where(s => s.Name == name && allowed.Contains(s.File.Project)).ToArray();
+        if (candidates.Length == 0) return null;
 
-        var group = candidates[0];
-        var first = group.First().File;
-        var buffers = workspace.Snapshot().Where(d => d.Project == first.Project).Append(first).DistinctBy(d => d.Uri).ToArray();
-        var request = new JsonObject { ["textDocument"] = new JsonObject { ["uri"] = first.Uri } };
-        var language = new Language(buffers, request, token);
-        var project = new ProjectSources(language, token);
+        var origins = new Dictionary<SyntaxTree, Document>();
+        var references = new List<MetadataReference>();
+        CSharpCompilation? local = null;
+        foreach (var group in candidates.GroupBy(s => s.File.Project, ProjectCatalog.Comparer))
+        {
+            var first = group.First().File;
+            var buffers = workspace.Snapshot().Where(d => d.Project == first.Project).Append(first).DistinctBy(d => d.Uri).ToArray();
+            var request = new JsonObject { ["textDocument"] = new JsonObject { ["uri"] = first.Uri } };
+            var project = new ProjectSources(new Language(buffers, request, token), token);
+            foreach (var (document, tree) in project.Generated) origins[tree] = document;
+            if (ProjectCatalog.Comparer.Equals(group.Key, projects[0])) local = project.Compilation;
+            else references.Add(project.Compilation.WithAssemblyName("Contracts" + references.Count).ToMetadataReference());
+        }
+
+        if (local == null)
+        {
+            var siblings = workspace.CallerSources(projects[0], token).Where(p => !ProjectCatalog.Comparer.Equals(p, path))
+                .Select(p => CSharpSyntaxTree.ParseText(File.ReadAllText(p), path: p, cancellationToken: token));
+            local = CSharpCompilation.Create("Caller", siblings, [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+        }
+
         var source = CSharpSyntaxTree.ParseText((string)parameters["text"]!, path: path, cancellationToken: token);
-        var compilation = project.Compilation.RemoveSyntaxTrees(project.Sources.Keys.Where(t => ProjectCatalog.Comparer.Equals(t.FilePath, path))).AddSyntaxTrees(source);
+        var compilation = local.RemoveSyntaxTrees(local.SyntaxTrees.Where(t => ProjectCatalog.Comparer.Equals(t.FilePath, path))).AddReferences(references).AddSyntaxTrees(source);
         var position = source.GetText(token).Lines.GetPosition(new LinePosition((int)parameters["position"]!["line"]!, (int)parameters["position"]!["character"]!));
         var word = source.GetRoot(token).FindToken(position);
         if (word.ValueText != name || word.Parent is not IdentifierNameSyntax identifier) return null;
@@ -94,10 +110,9 @@ internal sealed class ProjectSources
         if (resolved == null || resolved is ITypeSymbol { TypeKind: TypeKind.Error }) return null;
         var location = resolved.Locations.FirstOrDefault(l => l.IsInSource);
         if (location?.SourceTree == null) return null;
-        var original = project.Generated.FirstOrDefault(p => p.Value == location.SourceTree).Key;
-        if (original == null) return null;
+        if (!origins.TryGetValue(location.SourceTree, out var original)) return null;
         var scope = resolved.ContainingSymbol is INamespaceSymbol { IsGlobalNamespace: true } ? "" : resolved.ContainingSymbol.ToDisplayString();
-        var target = group.FirstOrDefault(s => s.File.Uri == original.Uri && s.Scope == scope);
+        var target = candidates.FirstOrDefault(s => s.File.Uri == original.Uri && s.Scope == scope);
         return target == null ? null : new { uri = original.Uri, range = original.Range(target.Span) };
     }
 
@@ -123,9 +138,10 @@ internal sealed class ProjectSources
     {
         if (language.File.Inputs is { Assemblies.Count: > 0 } inputs)
         {
-            var compilation = CSharpCompilation.Create("Completion", references: inputs.Metadata(token));
+            var compilation = inputs.Library(token);
             var pending = new Stack<INamespaceSymbol>();
-            pending.Push(compilation.GlobalNamespace);
+            foreach (var reference in inputs.Metadata(token))
+                if (compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly) pending.Push(assembly.GlobalNamespace);
             while (pending.TryPop(out var scope))
             {
                 token.ThrowIfCancellationRequested();

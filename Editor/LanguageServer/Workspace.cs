@@ -129,6 +129,8 @@ internal sealed class Workspace
         return directory;
     }
 
+    public IEnumerable<string> CallerSources(string project, CancellationToken token) => Catalog.Get(project) is { Evaluated: true } inputs ? inputs.Sources : SourceFiles(project, token);
+
     public IEnumerable<string> ProjectsFor(string path)
     {
         var project = ProjectFor(path);

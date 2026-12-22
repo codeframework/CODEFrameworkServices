@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 using static CODE.Framework.Services.Dsl.ContractParser;
 
@@ -139,11 +140,24 @@ internal sealed class Language
 
     public IEnumerable<string> SourceFiles(CancellationToken token) => _file.Inputs is { Evaluated: true } project ? project.Sources : Workspace.SourceFiles(_file.Project, token);
 
-    internal Symbol? Type(string name)
+    internal string ExpandAlias(string name)
     {
         name = name.TrimEnd('?').Replace("global::", "");
         var first = name.Split('.')[0];
-        if (_aliases.TryGetValue(first, out var alias)) name = alias + name[first.Length..];
+        return _aliases.TryGetValue(first, out var alias) ? alias + name[first.Length..] : name;
+    }
+
+    internal string QualifiedWord()
+    {
+        var span = Word();
+        var line = _file.Text.Lines.GetLineFromPosition(span.Start);
+        var prefix = Regex.Match(_text[line.Start..span.Start], @"[\w.:]+\.$").Value;
+        return ExpandAlias(prefix + _file.Text.ToString(span));
+    }
+
+    internal Symbol? Type(string name)
+    {
+        name = ExpandAlias(name);
         var candidates = _symbols.Where(s => s.Kind is 5 or 10 or 11 && (Qualify(s.Scope, s.Name) == name || s.Name == name && _imports.Contains(s.Scope))).ToArray();
         var local = candidates.Where(s => s.Scope == _namespace).ToArray();
         return local.Length == 1 ? local[0] : candidates.Length == 1 ? candidates[0] : null;
@@ -172,12 +186,26 @@ internal sealed class Language
         return TextSpan.FromBounds(start, end);
     }
 
-    public object? Hover()
+    private INamedTypeSymbol? LibraryType(string name, CancellationToken token)
+    {
+        if (_file.Inputs is not { Assemblies.Count: > 0 } inputs || name.Length == 0) return null;
+        var library = inputs.Library(token);
+        if (name.Contains('.')) return library.GetTypeByMetadataName(name) is { DeclaredAccessibility: Accessibility.Public } named ? named : null;
+        var local = library.GetTypeByMetadataName(Qualify(_namespace, name));
+        if (local?.DeclaredAccessibility == Accessibility.Public) return local;
+        var types = _imports.Append("CODE.Framework.Services.Contracts").Distinct().Select(ns => library.GetTypeByMetadataName(Qualify(ns, name)))
+            .Where(type => type?.DeclaredAccessibility == Accessibility.Public).Take(2).ToArray();
+        return types.Length == 1 ? types[0] : null;
+    }
+
+    public object? Hover(CancellationToken token)
     {
         var span = Word();
         var word = _file.Text.ToString(span);
         var symbol = _symbols.FirstOrDefault(s => s.File == _file && s.Span == span && s.Name == word) ?? Type(word);
         var value = symbol == null ? Keywords.GetValueOrDefault(word) : (symbol.Detail + "\n" + symbol.Documentation).TrimEnd();
+        if (value == null && LibraryType(QualifiedWord(), token) is { } type)
+            value = $"{type.TypeKind} {type.ToDisplayString()} ({type.ContainingAssembly.Name})";
         return value == null ? null : new { contents = new { kind = "plaintext", value }, range = _file.Range(span) };
     }
 
@@ -202,6 +230,13 @@ internal sealed class Language
             if (input.Groups["qual"].Success && Type(input.Groups["qual"].Value) != type) return [];
             return _symbols.Where(s => s.Kind == 22 && s.Scope == Qualify(type.Scope, type.Name))
                 .Select(s => (object)new { label = s.Name, kind = 20, detail = s.Detail, documentation = s.Documentation }).ToArray();
+        }
+
+        if (input.Success && type == null && LibraryType(ExpandAlias(input.Groups["type"].Value), token) is { TypeKind: TypeKind.Enum } external)
+        {
+            if (input.Groups["qual"].Success && !SymbolEqualityComparer.Default.Equals(LibraryType(ExpandAlias(input.Groups["qual"].Value), token), external)) return [];
+            return external.GetMembers().OfType<IFieldSymbol>().Where(field => field.IsConst && field.DeclaredAccessibility == Accessibility.Public)
+                .Select(field => (object)new { label = field.Name, kind = 20, detail = external.ToDisplayString() }).ToArray();
         }
 
         if (input.Success)

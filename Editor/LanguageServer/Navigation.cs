@@ -36,25 +36,34 @@ internal sealed class Navigation(Language language)
     public object? Definition(CancellationToken token)
     {
         if (Target() is { } target) return Location(target.File, target.Span);
-        var name = _file.Text.ToString(language.Word());
+        var qualified = language.QualifiedWord();
+        var name = qualified.Split('.').Last();
         if (name.Length == 0 || !File.Exists(_file.Project)) return null;
-        var candidates = new List<object>();
-        foreach (var path in language.SourceFiles(token))
+        var candidates = new List<(string Project, string Namespace, object Location)>();
+        var projects = _file.Inputs?.References.Select(path => _file.Catalog?.Get(path)).OfType<ProjectInputs>() ?? [];
+        foreach (var project in projects.Prepend(_file.Inputs).OfType<ProjectInputs>())
+        foreach (var path in project.Evaluated ? (IEnumerable<string>)project.Sources : Workspace.SourceFiles(project.Path, token))
         {
+            token.ThrowIfCancellationRequested();
+            if (!File.Exists(path)) continue;
             var source = File.ReadAllText(path);
             if (!source.Contains(name, StringComparison.Ordinal)) continue;
             var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
             foreach (var type in tree.GetRoot(token).DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
             {
                 if (type.Identifier.ValueText != name || type.Parent is BaseTypeDeclarationSyntax) continue;
+                if (type.Modifiers.Any(SyntaxKind.FileKeyword) || project != _file.Inputs && !type.Modifiers.Any(SyntaxKind.PublicKeyword)) continue;
                 var ns = string.Join(".", type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(n => n.Name.ToString()));
-                if (!language.Visible(ns)) continue;
-                var doc = new Document(new Uri(path).AbsoluteUri, tree.GetText(token), null, _file.Project);
-                candidates.Add(Location(doc, type.Identifier.Span));
+                if (qualified.Contains('.') ? qualified != ns + "." + name : !language.Visible(ns)) continue;
+                var doc = new Document(new Uri(path).AbsoluteUri, tree.GetText(token), null, project.Path);
+                candidates.Add((project.Path, ns, Location(doc, type.Identifier.Span)));
             }
         }
 
-        return candidates.Count == 0 ? null : candidates;
+        if (candidates.Count == 0) return null;
+        if (candidates.Any(c => c.Project == _file.Project)) candidates.RemoveAll(c => c.Project != _file.Project);
+        if (candidates.Select(c => (c.Project, c.Namespace)).Distinct().Skip(1).Any()) return Array.Empty<object>();
+        return candidates.Select(c => c.Location).ToArray();
     }
 
     public IEnumerable<(Document File, TextSpan Span)> Occurrences(Symbol target, CancellationToken token)

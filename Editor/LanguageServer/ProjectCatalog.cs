@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
 
 namespace CODE.Framework.Services.Dsl.LanguageServer;
@@ -19,6 +20,17 @@ internal sealed class ProjectInputs(string path, string? rootNamespace)
     public bool DefaultItems { get; init; }
 
     private readonly ConcurrentDictionary<string, PortableExecutableReference> _metadata = new(ProjectCatalog.Comparer);
+    private CSharpCompilation? _library;
+
+    public CSharpCompilation Library(CancellationToken token)
+    {
+        if (_library != null) return _library;
+        // Roslyn needs the runtime facades to identify System.Enum in referenced libraries.
+        var runtime = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "").Split(System.IO.Path.PathSeparator)
+            .Where(file => System.IO.Path.GetFileName(file) is "System.Private.CoreLib.dll" or "netstandard.dll" or "System.Runtime.dll");
+        var compilation = CSharpCompilation.Create("Completion", references: Metadata(token).Concat(runtime.Select(file => MetadataReference.CreateFromFile(file))));
+        return Interlocked.CompareExchange(ref _library, compilation, null) ?? compilation;
+    }
 
     public IEnumerable<PortableExecutableReference> Metadata(CancellationToken token)
     {
@@ -69,8 +81,7 @@ internal sealed class ProjectCatalog
                 var intermediate = Path.Combine(directory, "obj");
                 var indices = Directory.Exists(intermediate) && Safe(roots, intermediate)
                     ? Directory.GetFiles(intermediate, Path.GetFileName(project) + ".*.codecontract.inputs").Where(p => Safe(roots, p)).ToArray() : [];
-                var inputs = indices.Length == 1 ? ReadIndex(project, indices[0], roots, packages) : ReadProject(project, directory, roots);
-                if (indices.Length > 1) inputs.Incomplete = true;
+                var inputs = indices.Length == 0 ? ReadProject(project, directory, roots) : ReadTargets(project, indices, roots, packages);
                 _projects[project] = inputs;
                 foreach (var file in inputs.Contracts)
                 {
@@ -112,6 +123,29 @@ internal sealed class ProjectCatalog
         }
 
         return false;
+    }
+
+    private static ProjectInputs ReadTargets(string project, string[] indices, string[] roots, string packages)
+    {
+        var targets = indices.Select(index => ReadIndex(project, index, roots, packages)).ToArray();
+        var first = targets[0];
+        if (targets.Length == 1) return first;
+
+        // There is no active target in the protocol. Keep only inputs shared by every build.
+        var common = new ProjectInputs(project, targets.All(t => t.Namespace == first.Namespace) ? first.Namespace : null) { Evaluated = true, Incomplete = true };
+        common.Contracts.UnionWith(first.Contracts);
+        common.Sources.UnionWith(first.Sources);
+        common.Assemblies.UnionWith(first.Assemblies);
+        common.References.UnionWith(first.References);
+        foreach (var target in targets.Skip(1))
+        {
+            common.Contracts.IntersectWith(target.Contracts);
+            common.Sources.IntersectWith(target.Sources);
+            common.Assemblies.IntersectWith(target.Assemblies);
+            common.References.IntersectWith(target.References);
+        }
+
+        return common;
     }
 
     private static ProjectInputs ReadIndex(string project, string index, string[] roots, string packages)
