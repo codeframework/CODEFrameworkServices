@@ -137,6 +137,8 @@ See the repository README's [API-key usage](../README.md#api-keys) for server re
 
 ## Contract editor checks
 
+For an upgrade run, retain a trusted earlier VSIX under `Editor/bin/0.9.0` and run `./Editor/Verify.ps1 -VSCodeHost -UpgradeFrom 0.9.0` with the VS Code CLI on PATH. Substitute the version you retained. Omit the upgrade argument to test a clean install. Inspect `Editor/bin/<version>/verification.json` for package hashes, host coverage and installed bytes. The report records the latest successful run. Check the hashes against the current files before using it as release evidence.
+
 The isolated VS Code host uses disposable sample copies for rename checks. It supplies approval and cancellation to the packaged review function, checks stale versions and dirty C# sources, and runs the editor undo command. Verify a multi-file DSL and C# undo separately before release.
 
 The NuGet smoke test checks the generator's editor input list for automatic inclusion, exclusions and manual-only builds. The protocol suite changes a project from XML discovery to build-selected files and verifies assembly completion. Run `node Editor/Tests/performance.cjs` after a Release server build to measure 100 open documents and 300 disk files across three projects. Compare the two JSON records separately.

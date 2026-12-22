@@ -151,6 +151,13 @@ With 300 disk files in three projects and one open overlay, initial symbol searc
 
 All 19 protocol tests passed, including direct callers through C# aliases and shadowed types. The isolated VS Code host preserved a second test definition provider, rejected stale changes and dirty C# sources, and applied and undid a single-file workspace edit. The host test supplies the preview decision. Cross-language undo, the native confirmation dialog and coexistence with production C# tooling still need integration checks.
 
+The 0.9.0 to 0.9.1 VS Code upgrade passed on Windows ARM64. The isolated extension list showed just the expected version, removal cleared the registration, the test settings hash stayed unchanged and Sample.Contracts rebuilt after removal. All 20 highlighting tests passed. Package identity and versioned archive hashes matched for both targets.
+
+| 0.9.1 package | Archive bytes | Expanded bytes | Installed file bytes |
+| --- | ---: | ---: | ---: |
+| VS Code | 3,830,831 | 10,547,661 | 10,546,860 |
+| Visual Studio | 3,851,484 | 10,561,585 | Pending native installation |
+
 ### Remaining release checks
 
 - Verify the Visual Studio margin, native Ctrl+T, C# navigation, diagnostics, installation, upgrade and removal together on the final build. The interactive check stopped at the IDE account prompt. Verify VS Code with other C# providers enabled and check additional supported desktop configurations.

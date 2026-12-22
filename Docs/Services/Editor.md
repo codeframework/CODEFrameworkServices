@@ -102,6 +102,10 @@ In Visual Studio, use **Generated C#** or **REST operations** below the contract
 
 ## Upgrade or roll back
 
+Run `./Editor/Verify.ps1 -VSCodeHost` for a clean installation in a disposable profile. To check an upgrade, append `-UpgradeFrom 0.9.0` if you have that trusted local archive. The check installs the earlier package first, verifies the updated version and settings, runs editor tests, removes the extension and rebuilds Sample.Contracts. It leaves your regular VS Code profile alone.
+
+After a successful run, check `Editor/bin/<version>/verification.json` for the tested archive sizes and SHA-256 hashes. Compare the hashes with `Get-FileHash` before reusing a package. A rebuild can change the archive even at the same version.
+
 Each build places both archives under `Editor/bin/<version>` when you build both targets. Keep a copy of each known-good version outside the build directory. Rebuilding a version replaces that version's local archives. Install a later VSIX over the existing extension and restart the editor. To roll back, uninstall the preview in the extension manager, restart, then install the archived VSIX for that editor. Do not install one editor's archive in the other.
 
 For syntax-only support, uninstall the extension before running the [original installer](Contract%20DSL.md#highlight-and-complete-contracts-in-an-editor). Removing the extension leaves the project and generator configuration unchanged.
