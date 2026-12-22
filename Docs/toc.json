@@ -58,6 +58,20 @@
           "link": "Services/Samples.md",
           "displayType": "topic",
           "type": "markdown"
+        },
+        {
+          "title": "Contract DSL Editor Extension Specification",
+          "slug": "Services/Contract-DSL-Editor-Extensions",
+          "link": "Specs/ContractDslExtensions.md",
+          "displayType": "topic",
+          "type": "markdown"
+        },
+        {
+          "title": "Services Changelog",
+          "slug": "Services/Changelog",
+          "link": "Developer/changelog.md",
+          "displayType": "topic",
+          "type": "markdown"
         }
       ]
     }

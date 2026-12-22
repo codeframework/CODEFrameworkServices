@@ -38,6 +38,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Tests", "Tests", "{C47E7936
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Docs", "Docs", "{A4D9AF47-0EF0-4C0A-ADC3-C596F8DEBC91}"
 	ProjectSection(SolutionItems) = preProject
+		Docs\Developer\changelog.md = Docs\Developer\changelog.md
 		Docs\Services\API Keys and MCP.md = Docs\Services\API Keys and MCP.md
 		Docs\Services\Clients.md = Docs\Services\Clients.md
 		Docs\Services\Contract DSL.md = Docs\Services\Contract DSL.md
@@ -46,6 +47,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Docs", "Docs", "{A4D9AF47-0
 		Docs\Services\Quickstart.md = Docs\Services\Quickstart.md
 		Docs\Services\Samples.md = Docs\Services\Samples.md
 		Docs\Services\index.md = Docs\Services\index.md
+		Docs\Specs\ContractDslExtensions.md = Docs\Specs\ContractDslExtensions.md
 		Docs\toc.json = Docs\toc.json
 	EndProjectSection
 EndProject
