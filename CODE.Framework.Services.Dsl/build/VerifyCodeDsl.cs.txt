@@ -1,0 +1,2 @@
+// This alias requires a type from the current generator run, even if no application code uses a contract.
+using VerifyCodeDsl = global::CODEDSL006_GeneratorDidNotRun_CheckCompilerWarningsAndRestoreDslPackage;

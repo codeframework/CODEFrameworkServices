@@ -12,6 +12,8 @@ To run just the DSL generator tests, add `--filter FullyQualifiedName~ContractGe
 
 After restoring the solution, run `./CODE.Framework.Services.Tests/Test-DslPackage.ps1` to verify the actual NuGet packages from an isolated local feed. The script tests automatic discovery, exclusions, explicit file registration, root namespace and metadata generation, and use of the generated types by a downstream .NET project. It packs unique local test versions under `obj` and checks that the packaged contract includes the XML summary for a versioned property.
 
+The package script also builds a clean multi-target consumer without the repository's language settings. It tests CODEDSL001–007, syntax errors, mapped and unmapped compiler errors, analyzer switches, design-time compilation, automatic and custom output, opt-outs, incremental builds, rename, deletion, rebuild and a downstream NuGet consumer. It simulates an older SDK property and checks an older compiler when SDK 8 is installed. Damage tests only modify files in the unique local package directory and restore them in a finally block.
+
 The generator tests also compare inline request and response types with standalone declarations and check custom class names, metadata, base types before or after inline bodies, and invalid inline syntax. Tests for versioned properties verify optional serialization, the generated XML summary, and OpenAPI descriptions for query parameters and schemas.
 
 REST inference tests include the case-insensitive `Save` prefix, its `PostOrPut` default, route trimming, and explicit overrides. The HTTP fixture exercises both verbs at the same URL, the typed clients' POST default, and the two OpenAPI operations.

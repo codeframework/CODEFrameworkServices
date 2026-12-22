@@ -1,0 +1,7 @@
+<Project>
+	<!-- Run after the consumer project has supplied its overrides, before Roslyn applies defaults. -->
+	<PropertyGroup Condition="'$(MSBuildProjectExtension)' == '.csproj'">
+		<_DslPackageImported>true</_DslPackageImported>
+		<BeforeMicrosoftNETSdkTargets>$(BeforeMicrosoftNETSdkTargets);$(MSBuildThisFileDirectory)DslDefaults.xml</BeforeMicrosoftNETSdkTargets>
+	</PropertyGroup>
+</Project>

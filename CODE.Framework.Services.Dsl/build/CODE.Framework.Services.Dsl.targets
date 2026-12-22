@@ -1,4 +1,5 @@
 <Project>
+	<Import Project="DslHashes.xml" Condition="Exists('$(MSBuildThisFileDirectory)DslHashes.xml')" />
 	<ItemGroup>
 		<CompilerVisibleProperty Include="MapCodeContractDiagnostics" />
 	</ItemGroup>
@@ -7,6 +8,99 @@
 		<_CodeContractFiles Remove="@(AdditionalFiles)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
 		<AdditionalFiles Include="@(_CodeContractFiles)" />
 	</ItemGroup>
+	<PropertyGroup Condition="'$(MSBuildProjectExtension)' == '.csproj' and ('$(_DslPackageImported)' == 'true' or '$(_DslGeneratorHash)' != '')">
+		<CodeFrameworkDslInstalled>true</CodeFrameworkDslInstalled>
+		<CodeFrameworkDslEnableValidation Condition="'$(CodeFrameworkDslEnableValidation)' == ''">true</CodeFrameworkDslEnableValidation>
+		<_DslAnalyzerDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '../analyzers/dotnet/cs'))</_DslAnalyzerDir>
+		<_DslGenerator>$(_DslAnalyzerDir)CODE.Framework.Services.Dsl.dll</_DslGenerator>
+		<_DslDependency>$(_DslAnalyzerDir)Markdig.dll</_DslDependency>
+		<_DslVerify>$(MSBuildThisFileDirectory)VerifyCodeDsl.cs.txt</_DslVerify>
+	</PropertyGroup>
+	<ItemGroup Condition="'$(CodeFrameworkDslInstalled)' == 'true'">
+		<_DslExpected Include="@(AdditionalFiles->WithMetadataValue('Extension', '.codecontract'))" />
+		<!-- A previous custom inspection directory may still be inside the SDK source glob. -->
+		<Compile Remove="**/CODE.Framework.Services.Dsl/CODE.Framework.Services.Dsl.ContractGenerator/*.g.cs" />
+	</ItemGroup>
+	<Target Name="PrepareCodeFrameworkDsl" BeforeTargets="CoreCompile"
+	        Condition="'$(CodeFrameworkDslInstalled)' == 'true' and '$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'">
+		<ItemGroup>
+			<_DslInputs Include="@(AdditionalFiles->WithMetadataValue('Extension', '.codecontract'))" />
+			<_DslMissing Include="@(_DslExpected)" />
+			<_DslMissing Remove="@(_DslInputs)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
+		</ItemGroup>
+		<PropertyGroup>
+			<_DslState>$(IntermediateOutputPath)$(MSBuildProjectFile).dsl.inputs</_DslState>
+			<_DslOutput>$(CompilerGeneratedFilesOutputPath)</_DslOutput>
+			<_DslOutput Condition="'$(_DslOutput)' == ''">$(IntermediateOutputPath)generated</_DslOutput>
+			<_DslSources>$(_DslOutput)/CODE.Framework.Services.Dsl/CODE.Framework.Services.Dsl.ContractGenerator</_DslSources>
+		</PropertyGroup>
+		<!-- Track removals as well as additions. CoreCompile's timestamp check alone misses removed inputs. -->
+		<ItemGroup>
+			<_DslCurrent Include="Validation=$(CodeFrameworkDslEnableValidation);Output=$(CompilerGeneratedFilesOutputPath);@(_DslInputs->'%(FullPath)')" />
+			<CustomAdditionalCompileInputs Include="$(_DslState)" />
+			<FileWrites Include="$(_DslState)" />
+			<Compile Remove="$(_DslSources)/*.g.cs" />
+		</ItemGroup>
+		<ReadLinesFromFile File="$(_DslState)">
+			<Output TaskParameter="Lines" ItemName="_DslPrevious" />
+		</ReadLinesFromFile>
+		<ItemGroup Condition="'@(_DslPrevious)' != '@(_DslCurrent)'">
+			<_DslStale Include="$(_DslSources)/Contract.*.g.cs;$(_DslSources)/VerifyCodeDsl.g.cs" />
+		</ItemGroup>
+		<Delete Files="@(_DslStale)" />
+		<WriteLinesToFile File="$(_DslState)" Lines="@(_DslCurrent)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+	</Target>
+
+	<Target Name="TrackCodeFrameworkDslOutput" AfterTargets="CoreCompile"
+	        Condition="'$(_DslSources)' != '' and '$(CompilerGeneratedFilesOutputPath)' != ''">
+		<ItemGroup>
+			<FileWrites Include="$(_DslSources)/Contract.*.g.cs;$(_DslSources)/VerifyCodeDsl.g.cs" />
+		</ItemGroup>
+	</Target>
+
+	<Target Name="ValidateCodeFrameworkDsl" BeforeTargets="CoreCompile" DependsOnTargets="PrepareCodeFrameworkDsl;WriteCodeContractEditorInputs"
+	        Condition="'$(CodeFrameworkDslEnableValidation)' == 'true' and '$(CodeFrameworkDslInstalled)' == 'true' and '$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true' and ('@(_DslExpected)' != '' or '@(_DslInputs)' != '')">
+		<Error Code="CODEDSL007" Condition="'@(_DslMissing)' != ''"
+		       Text="Contract inputs were removed from AdditionalFiles: @(_DslMissing). Restore them or exclude them with CodeContractFileExcludes before discovery." />
+		<Error Code="CODEDSL001" Condition="'$(NETCoreSdkVersion)' != '' and '$(CscToolPath)' == '' and $([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '9.0.300'))"
+		       Text="SDK $(NETCoreSdkVersion) predates the Roslyn 4.14 generator host. Install .NET SDK 9.0.300 or later and check global.json." />
+		<PropertyGroup>
+			<_DslCompiler Condition="'$(CscToolPath)' != ''">$(CscToolPath)/Microsoft.CodeAnalysis.CSharp.dll</_DslCompiler>
+			<_DslCompiler Condition="'$(CscToolPath)' == '' and '$(CscToolExe)' == ''">$(RoslynTargetsPath)/bincore/Microsoft.CodeAnalysis.CSharp.dll</_DslCompiler>
+			<_DslCompiler Condition="'$(CscToolPath)' == '' and '$(CscToolExe)' == '' and !Exists('$(_DslCompiler)')">$(RoslynTargetsPath)/Microsoft.CodeAnalysis.CSharp.dll</_DslCompiler>
+		</PropertyGroup>
+		<GetAssemblyIdentity AssemblyFiles="$(_DslCompiler)" Condition="Exists('$(_DslCompiler)')">
+			<Output TaskParameter="Assemblies" ItemName="_DslRoslyn" />
+		</GetAssemblyIdentity>
+		<Error Code="CODEDSL002" Condition="'%(_DslRoslyn.Version)' != '' and '%(_DslRoslyn.Version)' &lt; '4.14.0.0'"
+		       Text="C# compiler Roslyn %(_DslRoslyn.Version) cannot load the DSL generator. Select Roslyn 4.14 or later. Check CscToolPath and compiler toolset overrides." />
+		<Error Code="CODEDSL003" Condition="!Exists('$(_DslGenerator)') or !Exists('$(_DslVerify)')"
+		       Text="Missing DSL generator or verification file in the restored package. Remove the affected package version containing $(_DslGenerator) and restore it." />
+		<Error Code="CODEDSL004" Condition="!Exists('$(_DslDependency)')"
+		       Text="Missing $(_DslDependency). The DSL requires Markdig to parse documentation. Remove the affected DSL package version and restore it." />
+		<GetFileHash Files="$(_DslGenerator)">
+			<Output TaskParameter="Hash" PropertyName="_DslActualGenerator" />
+		</GetFileHash>
+		<GetFileHash Files="$(_DslDependency)">
+			<Output TaskParameter="Hash" PropertyName="_DslActualDependency" />
+		</GetFileHash>
+		<Error Code="CODEDSL003" Condition="'$(_DslActualGenerator)' != '$(_DslGeneratorHash)'"
+		       Text="Damaged generator $(_DslGenerator). Remove this DSL package version and restore it before generating contracts." />
+		<Error Code="CODEDSL004" Condition="'$(_DslActualDependency)' != '$(_DslMarkdigHash)'"
+		       Text="Damaged generator dependency $(_DslDependency). Remove this DSL package version and restore it before generating contracts." />
+		<ItemGroup>
+			<_DslUnregistered Include="$(_DslGenerator);$(_DslDependency)" />
+			<_DslUnregistered Remove="@(Analyzer)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
+		</ItemGroup>
+		<Error Code="CODEDSL005" Condition="'@(_DslUnregistered)' != ''"
+		       Text="Roslyn cannot load unregistered DSL analyzer assets: @(_DslUnregistered). Allow analyzer assets in PackageReference and remove conflicting Analyzer filters." />
+		<Error Code="CODEDSL006" Condition="'$(SkipCompilerExecution)' == 'true'"
+		       Text="SkipCompilerExecution prevents contract generation. Set it to false for a real build." />
+		<ItemGroup>
+			<Compile Include="$(_DslVerify)" Visible="false" />
+			<AdditionalFiles Include="$(_DslVerify)" Visible="false" />
+		</ItemGroup>
+	</Target>
 	<Target Name="WriteCodeContractEditorInputs" BeforeTargets="CoreCompile"
 	        Condition="'$(DesignTimeBuild)' != 'true' and '$(MSBuildProjectExtension)' == '.csproj' and '$(WriteCodeContractEditorInputs)' != 'false' and '$(BaseIntermediateOutputPath)' != ''">
 		<PropertyGroup>

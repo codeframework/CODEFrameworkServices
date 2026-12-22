@@ -20,6 +20,9 @@
 		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" PrivateAssets="all" />
 		<None Include="../CODE.Framework.Services.Contracts/CODEFrameworkLogoSmall.png" Pack="true" PackagePath="/" />
 		<None Update="build/CODE.Framework.Services.Dsl.targets" Pack="true" PackagePath="build/CODE.Framework.Services.Dsl.targets" />
+		<None Update="build/CODE.Framework.Services.Dsl.props" Pack="true" PackagePath="build/CODE.Framework.Services.Dsl.props" />
+		<None Update="build/DslDefaults.xml" Pack="true" PackagePath="build/DslDefaults.xml" />
+		<None Update="build/VerifyCodeDsl.cs.txt" Pack="true" PackagePath="build/VerifyCodeDsl.cs.txt" />
 		<None Update="licenses/Markdig.txt" Pack="true" PackagePath="licenses/Markdig.txt" />
 		<None Update="README.md" Pack="true" PackagePath="/" />
 	</ItemGroup>
@@ -29,7 +32,16 @@
 		</ItemGroup>
 	</Target>
 	<Target Name="PackDslAnalyzer">
+		<GetFileHash Files="$(TargetPath)">
+			<Output TaskParameter="Hash" PropertyName="_DslGeneratorHash" />
+		</GetFileHash>
+		<GetFileHash Files="$(PkgMarkdig)/lib/netstandard2.0/Markdig.dll">
+			<Output TaskParameter="Hash" PropertyName="_DslMarkdigHash" />
+		</GetFileHash>
+		<WriteLinesToFile File="$(IntermediateOutputPath)DslHashes.xml" Overwrite="true"
+		                  Lines="&lt;Project&gt;&lt;PropertyGroup&gt;&lt;_DslGeneratorHash&gt;$(_DslGeneratorHash)&lt;/_DslGeneratorHash&gt;&lt;_DslMarkdigHash&gt;$(_DslMarkdigHash)&lt;/_DslMarkdigHash&gt;&lt;/PropertyGroup&gt;&lt;/Project&gt;" />
 		<ItemGroup>
+			<TfmSpecificPackageFile Include="$(IntermediateOutputPath)DslHashes.xml" PackagePath="build/" />
 			<TfmSpecificPackageFile Include="$(TargetPath)" PackagePath="analyzers/dotnet/cs/" />
 			<TfmSpecificPackageFile Include="$(PkgMarkdig)/lib/netstandard2.0/Markdig.dll" PackagePath="analyzers/dotnet/cs/" />
 		</ItemGroup>

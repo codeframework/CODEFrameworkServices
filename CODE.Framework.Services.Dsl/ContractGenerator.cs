@@ -23,6 +23,18 @@ public sealed class ContractGenerator : IIncrementalGenerator
             .Where(file => file.Path.EndsWith(".codecontract", StringComparison.OrdinalIgnoreCase))
             .Select(ParseFile)
             .WithTrackingName("ParseContract");
+
+        // Only package builds requesting verification supply this additional file.
+        var verification = context.AdditionalTextsProvider
+            .Where(static file => file.Path.EndsWith("/VerifyCodeDsl.cs.txt", StringComparison.OrdinalIgnoreCase)
+                || file.Path.EndsWith("\\VerifyCodeDsl.cs.txt", StringComparison.OrdinalIgnoreCase))
+            .Collect().Select(static (files, _) => !files.IsEmpty);
+        context.RegisterSourceOutput(verification.Combine(contracts.Select(static (_, _) => true).Collect()), static (output, input) =>
+        {
+            if (input.Left && !input.Right.IsEmpty)
+                output.AddSource("VerifyCodeDsl.g.cs", "internal static class CODEDSL006_GeneratorDidNotRun_CheckCompilerWarningsAndRestoreDslPackage { }");
+        });
+
         var project = context.AnalyzerConfigOptionsProvider.Select(static (provider, _) =>
         {
             provider.GlobalOptions.TryGetValue("build_property.RootNamespace", out var rootNamespace);

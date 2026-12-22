@@ -1,0 +1,7 @@
+<Project>
+	<PropertyGroup>
+		<LangVersion Condition="'$(LangVersion)' == '' and $(TargetFramework.StartsWith('netstandard'))">12.0</LangVersion>
+		<CodeFrameworkDslEmitGeneratedFiles Condition="'$(CodeFrameworkDslEmitGeneratedFiles)' == ''">true</CodeFrameworkDslEmitGeneratedFiles>
+		<EmitCompilerGeneratedFiles Condition="'$(EmitCompilerGeneratedFiles)' == ''">$(CodeFrameworkDslEmitGeneratedFiles)</EmitCompilerGeneratedFiles>
+	</PropertyGroup>
+</Project>

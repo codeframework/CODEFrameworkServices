@@ -1,5 +1,11 @@
 # Services changelog
 
+## 2.4.9
+
+- Added [DSL build diagnostics](../Services/Contract%20DSL.md#inspect-output-and-diagnose-build-errors) for incompatible SDKs and compilers, missing or damaged generator files, registration errors and omitted contract inputs. Builds also verify that source generation ran.
+- Enabled generated C# inspection under `obj` by default. Builds remove obsolete DSL output after contract renames and deletions. Set `CodeFrameworkDslEmitGeneratedFiles` to `false` to opt out.
+- Defaulted .NET Standard DSL projects to C# 12 when no language version is specified. The generator requires Roslyn 4.14 or later, available with .NET SDK 9.0.300 and newer.
+
 ## 2.4.8
 
 - Extended 0.9.3 undo checks to initially unopened C# callers and saved files with closed tabs.
