@@ -137,6 +137,8 @@ See the repository README's [API-key usage](../README.md#api-keys) for server re
 
 ## Contract editor checks
 
+The NuGet smoke test checks the generator's editor input list for automatic inclusion, exclusions and manual-only builds. The protocol suite changes a project from XML discovery to build-selected files and verifies assembly completion. Run `node Editor/Tests/performance.cjs` after a Release server build to measure 100 open documents and 300 disk files across three projects. Compare the two JSON records separately.
+
 The package check intentionally compiles an unknown property type. It requires CS0246 at the exact nested contract path and line, checks the generated C# location with `MapCodeContractDiagnostics=false`, then fixes the fixture and builds the downstream client.
 
 Run these checks from the solution root on Windows with PowerShell 7, the .NET SDK, Node.js, Visual Studio and the VS Code CLI.

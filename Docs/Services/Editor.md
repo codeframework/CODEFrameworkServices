@@ -1,6 +1,6 @@
 # Editing service contracts
 
-The **0.8.2 preview** adds editor support for `.codecontract` files. Both extensions share a .NET language server. Projects still build without them. See the [DSL reference](Contract%20DSL.md) for syntax and the [specification](../Specs/ContractDslExtensions.md) for release criteria.
+The **0.9.0 preview** adds editor support for `.codecontract` files. Both extensions share a .NET language server. Projects still build without them. See the [DSL reference](Contract%20DSL.md) for syntax and the [specification](../Specs/ContractDslExtensions.md) for release criteria.
 
 | Feature | VS Code | Visual Studio |
 | --- | --- | --- |
@@ -40,9 +40,17 @@ data Customer { Address Address; }
 data Address { Customer Owner; }
 ```
 
-In a trusted VS Code folder or when Visual Studio supplies a local solution root, the server looks for one enclosing C# project. It reads default contract files and a literal RootNamespace and skips nested projects and build output. Without that context it groups open contracts by directory. Keep related files open in this mode. Imported MSBuild properties, linked files and custom item lists require build verification.
+Without a trusted VS Code folder or a local solution root supplied by Visual Studio, the server groups open contracts by directory. Keep related files open in this mode.
 
 The editor also detects duplicate type and member names at DSL identifiers. With the updated generator, compiler errors on generated declarations point to the original DSL file and line. See [compiler diagnostic locations](Contract%20DSL.md#compiler-diagnostic-locations). The extension alone cannot change the compiler's output.
+
+## Refresh project inputs
+
+Build the contracts project with the updated generator package after changing file membership, imports or project references. The server reads the last build's `obj/<project>.csproj.<framework>.codecontract.inputs` file. It uses the root namespace, selected contracts, handwritten C# files and references. Unsaved contracts override their disk copies. If a watcher misses the build, restart the contract server.
+
+Keep linked files inside the opened workspace. A contract shared between projects has no single owner and is isolated. Completion can suggest public, top-level, non-generic types in imported namespaces from referenced assemblies in the workspace or local NuGet cache. The server reads metadata without executing the libraries.
+
+With no index, a custom intermediate directory or multiple target indexes, the server estimates membership from the project XML, including common exclusions and literal AdditionalFiles paths. It does not run MSBuild. Check conditional items and imported settings against the build. To stop writing local input lists, set `WriteCodeContractEditorInputs` to `false` and clean old indexes. They contain absolute local paths and belong in ignored build output.
 
 ## Discover types and operations
 
@@ -80,7 +88,7 @@ In preview 0.6, open a trusted VS Code folder with a single enclosing SDK-style 
 
 Renaming GetItem to GetProduct also proposes GetProductRequest and GetProductResponse when their names are implied and their DSL declarations can be resolved. Explicit message names stay independent. Check inferred HTTP methods and routes, serialized member names and downstream clients. Build affected projects and run their tests after accepting. Use workspace undo to reverse the edit.
 
-The server reads source in the contracts project. It does not load a full solution compilation, external references, linked sources or unsaved C# buffers. Avoid rename for those scenarios. Unresolved bindings or name conflicts can prevent a preview. The Visual Studio adapter has no trusted project context for this operation.
+The server checks the contracts project on disk. Save C# buffers first and review downstream callers separately. A project newer than its input list, multiple target indexes, shared contracts, unresolved bindings or name conflicts can prevent a preview. Visual Studio rename remains disabled pending preview and undo checks.
 
 Use the light bulb on a recursive property to insert an explicit null initializer. Other actions can insert a summary, import a namespace, qualify a type or declare an operation's message type. Check whether a handwritten or imported type already exists before adding a declaration. A simple inline request such as `GetItem({ inline id Id });` can be extracted when moving it to a named declaration preserves the emitted C#.
 

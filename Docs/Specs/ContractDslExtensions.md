@@ -141,8 +141,14 @@ The 0.8.2 packages are local previews. Framework 2.4.8 and the extensions have i
 
 One 100-document run on a Snapdragon X 12-core X1E80100 recorded 104 ms startup, 68 ms indexing and 66 MB peak working set. Across 20 edits, median and 95th percentile times were 1.6 and 2.7 ms for completion and 94 and 99 ms for diagnostics including debounce. The fixture uses small in-memory contracts. Disk-heavy solutions and full IDE latency require separate measurement. The thresholds in Editor/Tests/performance.cjs are provisional review limits.
 
+### 0.9.0 verification
+
+On Windows ARM64, 378 Services tests, 18 editor tests, the NuGet consumer, both package checks, the headless Visual Studio adapter and isolated VS Code installation, host and removal passed. Coverage includes mapped compiler locations, explicit and excluded inputs, linked files, assembly completion, refreshed build selection and conservative rename refusal.
+
+With 300 disk files in three projects and one open overlay, initial symbol search took 332 ms and peak server working set was 81 MB. Over 20 edits, median and 95th percentile completion took 4.3 and 10.4 ms. Diagnostics took 94 and 99 ms including debounce. This synthetic fixture measures the server separately from UI latency.
+
 ### Remaining release checks
 
 - Verify the Visual Studio margin, native Ctrl+T, C# navigation, diagnostics, installation, upgrade and removal together on the final build. The interactive check stopped at the IDE account prompt. Verify VS Code with other C# providers enabled and check additional supported desktop configurations.
-- Verify project discovery for custom MSBuild item lists, linked files, aliases and external assemblies. Build diagnostics in generated files still require source mapping where reliable. Test solution-wide rename coverage, stale files, cancellation and undo before enabling Visual Studio rename.
+- Verify aliases and metadata navigation in real solutions with multiple targets and imported properties. Test solution-wide rename coverage, stale files, cancellation and undo before enabling Visual Studio rename.
 - Recheck the current release on representative large solutions, record observed limitations and preserve rollback packages. Verify publisher ownership, marketplace metadata and signing requirements for each target. Obtain release approval before uploading either package.
