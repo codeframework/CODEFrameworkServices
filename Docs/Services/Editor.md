@@ -60,4 +60,14 @@ Preview 0.5 uses the editor's Format Document and Format Selection commands. Ena
 
 The formatter keeps line endings and blank lines, skips partial selections and leaves incomplete files alone. It checks that the emitted C# stays identical before returning edits. Lines with quoted literals, attributes or comments may remain unchanged. In a known project the server reads indent_style and numeric indent_size from the project-level .editorconfig sections [*], [*.codecontract] and [**/*.codecontract]. Other rules depend on the editor's formatting options.
 
+## Review a contract change
+
+In preview 0.6, open a trusted VS Code folder with a single enclosing SDK-style project and save handwritten C# changes first. Invoke Rename Symbol on a DSL declaration. Review every proposed file, line and replacement. Cancel if the scope is incomplete. The server checks identifiers against generated C# and binds local C# references using Roslyn. Generated files are never edit targets.
+
+Renaming GetItem to GetProduct also proposes GetProductRequest and GetProductResponse when their names are implied and their DSL declarations can be resolved. Explicit message names stay independent. Check inferred HTTP methods and routes, serialized member names and downstream clients. Build affected projects and run their tests after accepting. Use workspace undo to reverse the edit.
+
+The server reads source in the contracts project. It does not load a full solution compilation, external references, linked sources or unsaved C# buffers. Avoid rename for those scenarios. Unresolved bindings or name conflicts can prevent a preview. The Visual Studio adapter has no trusted project context for this operation.
+
+Use the light bulb on a recursive property to insert an explicit null initializer. Other actions can insert a summary or declare an operation's message type. Check whether a handwritten or imported type already exists before adding a declaration.
+
 <!-- guide-end -->

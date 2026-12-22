@@ -2,6 +2,7 @@
 
 ## 2.4.8
 
+- Added contract code actions and a VS Code rename preview for supported project layouts.
 - Added document, selection and on-type formatting with generated output checks.
 - Added contract outline, search, references, folding and definition lookup.
 - Added enum completion and operation Quick Info in the editor previews.
