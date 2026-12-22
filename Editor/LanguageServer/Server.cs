@@ -46,7 +46,10 @@ internal sealed class Server
                     referencesProvider = true,
                     documentSymbolProvider = true,
                     workspaceSymbolProvider = true,
-                    foldingRangeProvider = true
+                    foldingRangeProvider = true,
+                    documentFormattingProvider = true,
+                    documentRangeFormattingProvider = true,
+                    documentOnTypeFormattingProvider = new { firstTriggerCharacter = ";", moreTriggerCharacter = new[] { "}" } }
                 };
                 await ReplyAsync(output, id, new { capabilities, serverInfo = new { name = "CODE Framework Contracts" } });
             }
@@ -80,6 +83,7 @@ internal sealed class Server
                         "textDocument/documentSymbol" => navigation.Outline(),
                         "textDocument/references" => navigation.References((bool?)parameters["context"]?["includeDeclaration"] == true, token),
                         "textDocument/foldingRange" => navigation.Folding(),
+                        "textDocument/formatting" or "textDocument/rangeFormatting" or "textDocument/onTypeFormatting" => Formatter.Format(language, parameters, token),
                         _ => null
                     };
                     await ReplyAsync(output, id, result);

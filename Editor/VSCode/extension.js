@@ -20,6 +20,21 @@ function activate(context) {
     context.subscriptions.push(symbolsChanged)
     const location = item => new vscode.Location(vscode.Uri.parse(item.uri), range(item.range))
     const symbol = s => new vscode.SymbolInformation(s.name, s.kind - 1, s.containerName, location(s.location))
+    async function format(method, doc, pos, token, extra) {
+        const edits = await query(method, doc, pos, token, extra)
+        return edits?.map(e => vscode.TextEdit.replace(range(e.range), e.newText))
+    }
+    context.subscriptions.push(
+        vscode.languages.registerDocumentFormattingEditProvider(selector, {
+            provideDocumentFormattingEdits: (doc, options, token) => format('formatting', doc, undefined, token, { options })
+        }),
+        vscode.languages.registerDocumentRangeFormattingEditProvider(selector, {
+            provideDocumentRangeFormattingEdits: (doc, selection, options, token) => format('rangeFormatting', doc, undefined, token,
+                { range: { start: selection.start, end: selection.end }, options })
+        }),
+        vscode.languages.registerOnTypeFormattingEditProvider(selector, {
+            provideOnTypeFormattingEdits: (doc, pos, ch, options, token) => format('onTypeFormatting', doc, pos, token, { ch, options })
+        }, ';', '}'))
     async function search(query, token) {
         if (!client?.ready) return []
         return (await client.request('workspace/symbol', { query }, token) ?? []).map(symbol)

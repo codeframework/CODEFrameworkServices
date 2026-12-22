@@ -103,3 +103,22 @@ test('cross-file navigation, references and symbol ranges', { timeout: 10000 }, 
     assert.equal((await query(rpc, 'documentSymbol', 'Data', 0, 0)).length, 2)
     assert.deepEqual(await query(rpc, 'foldingRange', 'Data', 0, 0), [{ startLine: 0, endLine: 2 }])
 })
+
+test('formatting preserves comments, expressions, ranges and idempotence', { timeout: 10000 }, async t => {
+    const rpc = await session(t)
+    const original = 'data   Item{\r\n-- keep this\r\nint   Count=1 + 2;\r\nName = "  a   b ";\r\n}'
+    open(rpc, 'Format', original)
+    const options = { tabSize: 2, insertSpaces: true }
+    const params = { textDocument: { uri: uri('Format') }, options }
+    const edits = await rpc.request('textDocument/formatting', params)
+    assert.deepEqual(edits.map(e => e.newText), ['data Item {', '  int Count = 1 + 2;'])
+    const range = { start: { line: 2, character: 0 }, end: { line: 3, character: 0 } }
+    assert.deepEqual(await rpc.request('textDocument/rangeFormatting', { ...params, range }), [edits[1]])
+    assert.deepEqual(await query(rpc, 'onTypeFormatting', 'Format', 2, 16, { options, ch: ';' }), [edits[1]])
+    const lines = original.split('\r\n')
+    for (const edit of edits) lines[edit.range.start.line] = edit.newText
+    change(rpc, 'Format', 2, lines.join('\r\n'))
+    assert.deepEqual(await rpc.request('textDocument/formatting', params), [])
+    change(rpc, 'Format', 3, 'data   Item{')
+    assert.deepEqual(await rpc.request('textDocument/formatting', params), [])
+})
