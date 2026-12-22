@@ -46,7 +46,7 @@ public sealed class Client : ILanguageClient, ILanguageClientCustomMessage2
         return Task.CompletedTask;
     }
 
-    public IEnumerable<string> FilesToWatch => null;
+    public IEnumerable<string> FilesToWatch => new[] { "**/*.csproj", "**/*.codecontract", "**/*.codecontract.inputs", "**/*.props", "**/*.targets" };
 
     public bool ShowNotificationOnInitializeFailed => true;
 

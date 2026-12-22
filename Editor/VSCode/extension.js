@@ -204,6 +204,22 @@ function activate(context) {
             await start()
         }))
     const refreshPreviews = require('./preview')(context, selector, query)
+    const watcher = workspace.createFileSystemWatcher('**/*.{csproj,codecontract,codecontract.inputs,props,targets}')
+    const pending = new Map()
+    let timer
+    function changed(uri, type) {
+        if (!workspace.isTrusted || !client?.ready) return
+        pending.set(uri.toString(), { uri: uri.toString(), type })
+        clearTimeout(timer)
+        timer = setTimeout(() => {
+            if (client?.ready) client.send('workspace/didChangeWatchedFiles', { changes: [...pending.values()] })
+            pending.clear()
+        }, 150)
+    }
+    const restartClient = () => vscode.commands.executeCommand('codecontract.restart')
+    context.subscriptions.push(watcher, watcher.onDidCreate(uri => changed(uri, 1)), watcher.onDidChange(uri => changed(uri, 2)),
+        watcher.onDidDelete(uri => changed(uri, 3)), { dispose: () => clearTimeout(timer) },
+        workspace.onDidGrantWorkspaceTrust(restartClient), workspace.onDidChangeWorkspaceFolders(restartClient))
     return start().then(() => ({ ready: () => client?.ready === true }))
 }
 

@@ -1,17 +1,33 @@
 const path = require('node:path')
 const os = require('node:os')
+const fs = require('node:fs')
 const { pathToFileURL } = require('node:url')
 const { performance } = require('node:perf_hooks')
 const assert = require('node:assert/strict')
 const Rpc = require('../VSCode/rpc')
 const server = path.resolve(__dirname, '../LanguageServer/bin/Release/net10.0/CODE.Framework.Services.Dsl.LanguageServer.dll')
-const uri = i => pathToFileURL(path.resolve(__dirname, 'Performance' + i + '.codecontract')).href
 const percentiles = times => {
     times.sort((a, b) => a - b)
     return { median: times[9], p95: times[18] }
 }
 
-async function measure() {
+async function measure(disk) {
+    const documents = disk ? 300 : 100
+    const parent = path.resolve(__dirname, '../obj')
+    fs.mkdirSync(parent, { recursive: true })
+    const root = disk ? fs.mkdtempSync(path.join(parent, 'disk-')) : __dirname
+    const file = i => path.join(root, disk ? 'Project' + (i % 3) : '', 'Performance' + i + '.codecontract')
+    const uri = i => pathToFileURL(file(i)).href
+    if (disk) {
+        const fields = Array.from({ length: 20 }, (_, i) => ' int Field' + i + ';').join('\n')
+        for (let i = 0; i < documents; ++i) {
+            if (i < 3) {
+                fs.mkdirSync(path.dirname(file(i)))
+                fs.writeFileSync(path.join(path.dirname(file(i)), 'Contracts.csproj'), '<Project/>')
+            }
+            fs.writeFileSync(file(i), 'data Item' + i + ' {\n' + fields + '\n}')
+        }
+    }
     const start = performance.now()
     let accept
     const rpc = new Rpc(server, (method, report) => {
@@ -19,13 +35,12 @@ async function measure() {
     }, () => {}, () => {})
     const timeout = setTimeout(() => rpc.child.kill(), 30000)
     try {
-        await rpc.request('initialize', { capabilities: {} })
+        await rpc.request('initialize', disk ? { initializationOptions: { trusted: true }, workspaceFolders: [{ uri: pathToFileURL(root).href }] } : { capabilities: {} })
         rpc.send('initialized', {})
         const startup = performance.now() - start
         const begin = performance.now()
-        const documents = 100
         const source = 'enum State { Pending, Ready }\ndata Item {\n State Status = Ready;\n}'
-        for (let i = 0; i < documents; ++i) {
+        for (let i = 0; i < (disk ? 1 : documents); ++i) {
             const text = i ? 'data Item' + i + ' { int Count; }' : source
             rpc.send('textDocument/didOpen', { textDocument: { uri: uri(i), version: 1, text } })
         }
@@ -45,7 +60,7 @@ async function measure() {
             assert.deepEqual((await report).diagnostics, [])
             diagnostics.push(performance.now() - before)
         }
-        const result = { cpu: os.cpus()[0].model, arch: os.arch(), documents, startup, index, completion: percentiles(completion), diagnostics: percentiles(diagnostics) }
+        const result = { cpu: os.cpus()[0].model, arch: os.arch(), disk, documents, startup, index, completion: percentiles(completion), diagnostics: percentiles(diagnostics) }
         if (process.platform === 'win32') {
             result.peakBytes = Number(require('node:child_process').execFileSync('powershell.exe',
                 ['-NoProfile', '-Command', '(Get-Process -Id ' + rpc.child.pid + ').PeakWorkingSet64'], { windowsHide: true }).toString().trim())
@@ -56,7 +71,8 @@ async function measure() {
     } finally {
         clearTimeout(timeout)
         await rpc.stop()
+        if (disk) fs.rmSync(root, { recursive: true, force: true })
     }
 }
 
-measure().catch(error => { console.error(error); process.exitCode = 1 })
+measure(false).then(() => measure(true)).catch(error => { console.error(error); process.exitCode = 1 })

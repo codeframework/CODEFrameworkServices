@@ -28,7 +28,8 @@ internal sealed class ProjectSources
             Sources.Add(tree, new Document(new Uri(path).AbsoluteUri, tree.GetText(token), null, language.File.Project));
         }
 
-        Compilation = CSharpCompilation.Create("ContractSymbols", Generated.Values.Concat(Sources.Keys), [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+        Compilation = CSharpCompilation.Create("ContractSymbols", Generated.Values.Concat(Sources.Keys),
+            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location), .. language.File.Inputs?.Metadata(token) ?? []]);
     }
 
     public Dictionary<Document, SyntaxTree> Generated { get; } = [];
@@ -88,6 +89,23 @@ internal sealed class ProjectSources
 
     public static IEnumerable<(string Name, string Namespace)> VisibleTypes(Language language, CancellationToken token)
     {
+        if (language.File.Inputs is { Assemblies.Count: > 0 } inputs)
+        {
+            var compilation = CSharpCompilation.Create("Completion", references: inputs.Metadata(token));
+            var pending = new Stack<INamespaceSymbol>();
+            pending.Push(compilation.GlobalNamespace);
+            while (pending.TryPop(out var scope))
+            {
+                token.ThrowIfCancellationRequested();
+                foreach (var child in scope.GetNamespaceMembers()) pending.Push(child);
+                var name = scope.IsGlobalNamespace ? "" : scope.ToDisplayString();
+                if (!language.Visible(name)) continue;
+                foreach (var type in scope.GetTypeMembers())
+                    if (type.DeclaredAccessibility == Accessibility.Public && type.Arity == 0 && SyntaxFacts.IsValidIdentifier(type.Name))
+                        yield return (type.Name, name);
+            }
+        }
+
         foreach (var path in language.SourceFiles(token))
         {
             token.ThrowIfCancellationRequested();

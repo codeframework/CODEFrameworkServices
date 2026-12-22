@@ -123,7 +123,7 @@ test('formatting preserves comments, expressions, ranges and idempotence', { tim
     assert.deepEqual(await rpc.request('textDocument/formatting', params), [])
 })
 
-async function project(t, code, cs) {
+async function project(t, code, cs, setup) {
     const fs = require('node:fs')
     const parent = path.resolve(__dirname, '../obj')
     fs.mkdirSync(parent, { recursive: true })
@@ -131,6 +131,7 @@ async function project(t, code, cs) {
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
     fs.writeFileSync(path.join(dir, 'Contracts.csproj'), '<Project Sdk="Microsoft.NET.Sdk"/>')
     fs.writeFileSync(path.join(dir, 'Consumer.cs'), cs)
+    setup?.(dir, fs)
     const editorUri = file => pathToFileURL(file).href.replace(/^file:\/\/\/([a-z]):/i, 'file:///$1%3A')
     const rootUri = editorUri(dir)
     const document = { uri: editorUri(path.join(dir, 'Service.codecontract')), version: 1 }
@@ -139,8 +140,56 @@ async function project(t, code, cs) {
     await rpc.request('initialize', { workspaceFolders: [{ uri: rootUri }], initializationOptions: { trusted: true } })
     rpc.send('initialized', {})
     rpc.send('textDocument/didOpen', { textDocument: { ...document, text: code } })
-    return (method, line, character, extra) => rpc.request('textDocument/' + method, { textDocument: document, position: { line, character }, ...extra })
+    const ask = (method, line, character, extra) => rpc.request('textDocument/' + method, { textDocument: document, position: { line, character }, ...extra })
+    return Object.assign(ask, { rpc })
 }
+
+test('project inputs track linked files, exclusions, metadata and refreshed build selection', { timeout: 15000 }, async t => {
+    let writeIndex
+    const ask = await project(t, 'using Markdig;\ndata Container {\n int Count;\n}', 'namespace Contracts; public class Removed {}', (dir, fs) => {
+        const file = name => path.join(dir, name)
+        fs.mkdirSync(file('Other'))
+        fs.mkdirSync(file('obj'))
+        fs.writeFileSync(file('Contracts.csproj'), '<Project><PropertyGroup><CodeContractFileExcludes>**/Skip*.codecontract</CodeContractFileExcludes></PropertyGroup>' +
+            '<ItemGroup><AdditionalFiles Include="Other/Linked.codecontract"/></ItemGroup></Project>')
+        fs.writeFileSync(file('Other/Other.csproj'), '<Project><PropertyGroup><EnableDefaultCodeContractItems>false</EnableDefaultCodeContractItems></PropertyGroup></Project>')
+        fs.writeFileSync(file('Other/Linked.codecontract'), 'data Linked { int Id; }')
+        fs.writeFileSync(file('SkipMe.codecontract'), 'data Skipped { int Id; }')
+        fs.writeFileSync(file('Service.codecontract'), 'data Disk { int Id; }')
+        fs.copyFileSync(path.join(path.dirname(dll), 'Markdig.dll'), file('Library.dll'))
+        writeIndex = () => fs.writeFileSync(file('obj/Contracts.csproj.net10.0.codecontract.inputs'),
+            ['Namespace|Contracts', 'Contract|' + file('Service.codecontract'), 'Contract|' + file('SkipMe.codecontract'),
+                'Reference|' + file('Library.dll'), 'Reference|' + path.join(path.dirname(dll), 'Markdig.dll')].join('\n'))
+    })
+    const labels = async () => (await ask('completion', 2, 1)).map(i => i.label)
+    const before = await labels()
+    assert.ok(before.includes('Linked') && before.includes('Removed') && !before.includes('Skipped') && !before.includes('Disk'), JSON.stringify(before))
+    writeIndex()
+    ask.rpc.send('workspace/didChangeWatchedFiles', { changes: [] })
+    const after = await labels()
+    assert.ok(after.includes('Skipped') && !after.includes('Linked') && !after.includes('Removed'), JSON.stringify(after))
+    assert.equal(after.filter(label => label === 'MarkdownPipeline').length, 1)
+})
+
+test('shared contracts and stale build selections block rename', { timeout: 15000 }, async t => {
+    for (const shared of [true, false]) {
+        const code = 'data Customer { int Count; }'
+        const ask = await project(t, code, '', (dir, fs) => {
+            const file = path.join(dir, 'Service.codecontract')
+            fs.writeFileSync(file, code)
+            if (shared) {
+                fs.mkdirSync(path.join(dir, 'Client'))
+                fs.writeFileSync(path.join(dir, 'Client/Client.csproj'), '<Project><ItemGroup><AdditionalFiles Include="../Service.codecontract"/></ItemGroup></Project>')
+            } else {
+                fs.mkdirSync(path.join(dir, 'obj'))
+                const index = path.join(dir, 'obj/Contracts.csproj.net10.0.codecontract.inputs')
+                fs.writeFileSync(index, 'Namespace|Contracts\nContract|' + file)
+                fs.utimesSync(index, new Date(0), new Date(0))
+            }
+        })
+        assert.equal(await ask('rename', 0, 21, { newName: 'Total' }), null)
+    }
+})
 
 test('rename binds handwritten usages and rejects collisions', { timeout: 15000 }, async t => {
     const ask = await project(t, 'data Customer { int Count; int Size; }',

@@ -7,4 +7,18 @@
 		<_CodeContractFiles Remove="@(AdditionalFiles)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
 		<AdditionalFiles Include="@(_CodeContractFiles)" />
 	</ItemGroup>
+	<Target Name="WriteCodeContractEditorInputs" BeforeTargets="CoreCompile"
+	        Condition="'$(DesignTimeBuild)' != 'true' and '$(MSBuildProjectExtension)' == '.csproj' and '$(WriteCodeContractEditorInputs)' != 'false' and '$(BaseIntermediateOutputPath)' != ''">
+		<PropertyGroup>
+			<_CodeContractIndex>$(BaseIntermediateOutputPath)$(MSBuildProjectFile).$(TargetFramework).codecontract.inputs</_CodeContractIndex>
+		</PropertyGroup>
+		<ItemGroup>
+			<_EditorContracts Include="@(AdditionalFiles)" Condition="'%(AdditionalFiles.Extension)' == '.codecontract'" />
+			<_EditorReferences Include="@(ReferencePath)" Condition="'%(ReferencePath.FrameworkReferenceName)' == '' and '%(ReferencePath.Extension)' == '.dll' and '%(ReferencePath.NuGetPackageId)' != 'NETStandard.Library'" />
+			<_EditorProject Include="$(MSBuildProjectFullPath)" />
+			<FileWrites Include="$(_CodeContractIndex)" />
+		</ItemGroup>
+		<WriteLinesToFile File="$(_CodeContractIndex)" Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="UTF-8"
+		                  Lines="Namespace|$(RootNamespace);@(_EditorProject->'Modified|%(ModifiedTime)');@(_EditorContracts->'Contract|%(FullPath)');@(Compile->'Source|%(FullPath)');@(_EditorReferences->'Reference|%(FullPath)');@(ProjectReference->'Project|%(FullPath)')" />
+	</Target>
 </Project>

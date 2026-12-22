@@ -94,6 +94,7 @@ internal sealed class Refactoring(Language language, Navigation navigation)
 
     public object? Rename(string name, CancellationToken token)
     {
+        if (language.File.Inputs is not { Incomplete: false } inputs || inputs.Contracts.Any(path => language.File.Catalog!.Shared(path) || !File.Exists(path))) return null;
         var target = navigation.Target();
         if (target == null || !SyntaxFacts.IsValidIdentifier(name) || SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ||
             language.Files.Any(f => f.Definition == null) || language.Symbols.Any(s => s.Name == name && s.Scope == target.Scope)) return null;

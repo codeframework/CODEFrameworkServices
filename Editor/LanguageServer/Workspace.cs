@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using System.Xml.Linq;
 using Microsoft.CodeAnalysis.Text;
 using static CODE.Framework.Services.Dsl.ContractParser;
 
@@ -7,6 +6,10 @@ namespace CODE.Framework.Services.Dsl.LanguageServer;
 
 internal sealed record Document(string Uri, SourceText Text, int? Version, string Project)
 {
+    public ProjectCatalog? Catalog { get; init; }
+
+    public ProjectInputs? Inputs => Catalog?.Get(Project);
+
     public ContractFile? Definition { get; private set; }
 
     public ContractSyntaxException? Error { get; private set; }
@@ -50,6 +53,9 @@ internal sealed class Workspace
 {
     private readonly Dictionary<string, Document> _open = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private string[] _roots = [];
+    private ProjectCatalog? _catalog;
+
+    private ProjectCatalog Catalog => _catalog ??= new ProjectCatalog(_roots);
 
     internal static string LocalPath(Uri address)
     {
@@ -74,6 +80,14 @@ internal sealed class Workspace
 
     public string? Update(string method, JsonNode? parameters)
     {
+        if (method == "workspace/didChangeWatchedFiles")
+        {
+            _catalog = null;
+            foreach (var (name, document) in _open.ToArray())
+                _open[name] = new Document(document.Uri, document.Text, document.Version, ProjectFor(name)) { Catalog = Catalog };
+            return "";
+        }
+
         if (method is not ("textDocument/didOpen" or "textDocument/didChange" or "textDocument/didClose" or "textDocument/didSave")) return null;
         var item = parameters?["textDocument"];
         if (item?["uri"]?.GetValue<string>() is not { } uri || !Uri.TryCreate(uri, UriKind.Absolute, out var address) || !address.IsFile) return null;
@@ -86,19 +100,27 @@ internal sealed class Workspace
         var text = method == "textDocument/didOpen" ? item["text"] : parameters?["contentChanges"]?.AsArray().LastOrDefault()?["text"];
         if (text == null) return null;
         var project = _open.TryGetValue(path, out var existing) ? existing.Project : ProjectFor(path);
-        _open[path] = new Document(uri, SourceText.From(text.GetValue<string>()), version, project);
+        _open[path] = new Document(uri, SourceText.From(text.GetValue<string>()), version, project) { Catalog = Catalog };
         return "";
     }
 
     private string ProjectFor(string path)
     {
         var directory = Path.GetDirectoryName(path)!;
+        if (Catalog.Owner(path) is { } owner) return owner.Path;
+        if (Catalog.Shared(path)) return path + "#multiple-projects";
         try
         {
             for (var current = new DirectoryInfo(directory); current != null && _roots.Any(root => Inside(root, current.FullName)); current = current.Parent)
             {
                 var projects = current.GetFiles("*.csproj");
-                if (projects.Length == 1) return projects[0].FullName;
+                if (projects.Length == 1)
+                {
+                    var project = projects[0].FullName;
+                    if (!path.EndsWith(".codecontract", StringComparison.OrdinalIgnoreCase)) return project;
+                    if (!File.Exists(path) && Catalog.Get(project)?.DefaultItems == true) return project;
+                    return path + "#excluded";
+                }
                 if (projects.Length > 1) break;
             }
         }
@@ -112,17 +134,12 @@ internal sealed class Workspace
         var project = ProjectFor(path);
         if (!File.Exists(project)) yield break;
         yield return project;
-        foreach (var reference in XDocument.Load(project).Descendants("ProjectReference"))
-        {
-            if ((string?)reference.Attribute("ReferenceOutputAssembly") == "false") continue;
-            var value = (string?)reference.Attribute("Include");
-            if (value == null || value.Contains("$(") || !value.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)) continue;
-            var full = Path.GetFullPath(value.Replace('\\', Path.DirectorySeparatorChar), Path.GetDirectoryName(project)!);
-            if (_roots.Any(r => Inside(r, full)) && File.Exists(full)) yield return full;
-        }
+        if (Catalog.Get(project) is { } inputs)
+            foreach (var reference in inputs.References)
+                yield return reference;
     }
 
-    private static bool Inside(string root, string path)
+    internal static bool Inside(string root, string path)
     {
         var relative = Path.GetRelativePath(root, path);
         return !Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
@@ -132,7 +149,7 @@ internal sealed class Workspace
 
     public Workspace Copy()
     {
-        var copy = new Workspace { _roots = _roots };
+        var copy = new Workspace { _roots = _roots, _catalog = _catalog };
         foreach (var pair in _open) copy._open.Add(pair.Key, pair.Value);
         return copy;
     }
@@ -143,7 +160,7 @@ internal sealed class Workspace
         foreach (var path in Enumerate(Path.GetDirectoryName(project)!, "*.cs", token, true)) yield return path;
     }
 
-    private static IEnumerable<string> Enumerate(string root, string pattern, CancellationToken token, bool stopAtProjects = false)
+    internal static IEnumerable<string> Enumerate(string root, string pattern, CancellationToken token, bool stopAtProjects = false)
     {
         var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden };
         var queue = new Stack<string>();
@@ -163,11 +180,15 @@ internal sealed class Workspace
     public IEnumerable<Symbol> Search(string query, CancellationToken token)
     {
         var seen = new HashSet<string>(_open.Keys, _open.Comparer);
-        var documents = Snapshot().ToList();
+        static bool Searchable(string project) => !project.EndsWith("#excluded", StringComparison.Ordinal) && !project.EndsWith("#multiple-projects", StringComparison.Ordinal);
+        var documents = Snapshot().Where(d => Searchable(d.Project)).ToList();
         foreach (var root in _roots)
         foreach (var path in Enumerate(root, "*.codecontract", token))
         {
-            if (seen.Add(path)) documents.Add(new Document(new Uri(path).AbsoluteUri, SourceText.From(File.ReadAllText(path)), null, ProjectFor(path)));
+            if (!seen.Add(path)) continue;
+            var project = ProjectFor(path);
+            if (Searchable(project))
+                documents.Add(Catalog.Read(path, project));
         }
 
         foreach (var group in documents.GroupBy(d => d.Project))
@@ -188,15 +209,13 @@ internal sealed class Workspace
         {
             try
             {
-                var xml = XDocument.Load(project);
-                root = xml.Descendants("RootNamespace").FirstOrDefault()?.Value ?? Path.GetFileNameWithoutExtension(project);
-                if (root.Contains("$(")) root = null;
-                if (!xml.Descendants("EnableDefaultCodeContractItems").Any(e => e.Value == "false") && !xml.Descendants("CodeContractFileExcludes").Any())
+                var first = files.Values.First();
+                root = first.Inputs?.Namespace;
+                foreach (var path in first.Inputs?.Contracts ?? [])
                 {
-                    foreach (var path in Enumerate(Path.GetDirectoryName(project)!, "*.codecontract", token, true))
-                    {
-                        if (!files.ContainsKey(path)) files.Add(path, new Document(new Uri(path).AbsoluteUri, SourceText.From(File.ReadAllText(path)), null, project));
-                    }
+                    token.ThrowIfCancellationRequested();
+                    if (!files.ContainsKey(path) && !first.Catalog!.Shared(path) && File.Exists(path))
+                        files[path] = first.Catalog!.Read(path, project);
                 }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Xml.XmlException)

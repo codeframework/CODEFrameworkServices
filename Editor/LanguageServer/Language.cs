@@ -137,7 +137,7 @@ internal sealed class Language
 
     public bool Visible(string ns) => _imports.Contains(ns) || ns == "CODE.Framework.Services.Contracts";
 
-    public IEnumerable<string> SourceFiles(CancellationToken token) => Workspace.SourceFiles(_file.Project, token);
+    public IEnumerable<string> SourceFiles(CancellationToken token) => _file.Inputs is { Evaluated: true } project ? project.Sources : Workspace.SourceFiles(_file.Project, token);
 
     internal Symbol? Type(string name)
     {

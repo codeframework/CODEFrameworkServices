@@ -117,9 +117,17 @@ try {
     }
     Write-Fixture $invalid 'data Fixed { int Value; }'
     Invoke-DotNet run --project $consumerProject --no-restore --disable-build-servers -c $BuildConfiguration
+    $index = Join-Path $contracts 'obj/Contracts.csproj.netstandard2.0.codecontract.inputs'
+    $inputs = Get-Content -LiteralPath $index -ErrorAction Stop
+    $selected = @($inputs | Where-Object { $_.StartsWith('Contract|') })
+    if ($selected.Count -ne 3 -or $selected -match 'Stale' -or $inputs -notcontains 'Namespace|Packaged.Contracts') {
+        throw "Unexpected editor inputs in $index. $selected"
+    }
 
     Write-Fixture (Join-Path $contracts 'ManualOnly.codecontract') 'must not be compiled'
     Invoke-DotNet run --project $consumerProject --no-restore --disable-build-servers -c $BuildConfiguration '-p:EnableDefaultCodeContractItems=false'
+    $manual = @(Get-Content -LiteralPath $index | Where-Object { $_.StartsWith('Contract|') })
+    if ($manual.Count -ne 2 -or $manual -match 'Invalid|ManualOnly') { throw 'The editor index retained excluded files.' }
 
     $deps = Get-Content (Join-Path $client "bin/$BuildConfiguration/net10.0/Client.deps.json") -Raw
     if ($deps -match '"(?:CODE\.Framework\.Services\.Dsl|Markdig)/') { throw 'Generator assemblies appeared in downstream runtime dependencies.' }
