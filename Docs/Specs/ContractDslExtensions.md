@@ -158,8 +158,14 @@ The 0.9.0 to 0.9.1 VS Code upgrade passed on Windows ARM64. The isolated extensi
 | VS Code | 3,830,831 | 10,547,661 | 10,546,860 |
 | Visual Studio | 3,851,484 | 10,561,585 | Pending native installation |
 
+### 0.9.2 complex solution checks
+
+On Windows ARM64, 22 editor tests and 378 Services tests passed alongside NuGet consumption, both VSIX checks, the headless Visual Studio adapter and an isolated VS Code upgrade from 0.9.0. Archive sizes were 3,835,246 bytes for VS Code and 3,855,902 bytes for Visual Studio. VS Code installed 10,556,088 bytes.
+
+A real .NET Standard 2.0 and .NET 10 build used imported properties, linked contracts and C# files, target-specific selections and an aliased enum from a separate assembly. The server exposed shared inputs and refused multi-target rename. Three workspace folders exercised duplicate type names, namespace aliases, ambiguous imports, shadowing, changed project references, unsaved edits and deletion. The sample resolved BaseServiceResponse to the framework source. These are server checks. Visual Studio integration remains a separate check.
+
 ### Remaining release checks
 
 - Verify the Visual Studio margin, native Ctrl+T, C# navigation, diagnostics, installation, upgrade and removal together on the final build. The interactive check stopped at the IDE account prompt. Verify VS Code with other C# providers enabled and check additional supported desktop configurations.
-- Verify aliases and metadata navigation in real solutions with multiple targets and imported properties. Test solution-wide rename coverage, stale files, cancellation and undo before enabling Visual Studio rename.
+- Check target selection when only some frameworks have been built and navigation for metadata without local source. Test solution-wide rename coverage and cross-language undo before enabling Visual Studio rename.
 - Recheck the current release on representative large solutions, record observed limitations and preserve rollback packages. Verify publisher ownership, marketplace metadata and signing requirements for each target. Obtain release approval before uploading either package.

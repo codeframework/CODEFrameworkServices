@@ -1,6 +1,6 @@
 # Editing service contracts
 
-The **0.9.1 preview** adds editor support for `.codecontract` files. Both extensions share a .NET language server. Projects still build without them. See the [DSL reference](Contract%20DSL.md) for syntax and the [specification](../Specs/ContractDslExtensions.md) for release criteria.
+The **0.9.2 preview** adds editor support for `.codecontract` files. Both extensions share a .NET language server. Projects still build without them. See the [DSL reference](Contract%20DSL.md) for syntax and the [specification](../Specs/ContractDslExtensions.md) for release criteria.
 
 | Feature | VS Code | Visual Studio |
 | --- | --- | --- |
@@ -50,7 +50,9 @@ Build the contracts project with the updated generator package after changing fi
 
 Keep linked files inside the opened workspace. A contract shared between projects has no single owner and is isolated. Completion can suggest public, top-level, non-generic types in imported namespaces from referenced assemblies in the workspace or local NuGet cache. The server reads metadata without executing the libraries.
 
-With no index, a custom intermediate directory or multiple target indexes, the server estimates membership from the project XML, including common exclusions and literal AdditionalFiles paths. It does not run MSBuild. Check conditional items and imported settings against the build. To stop writing local input lists, set `WriteCodeContractEditorInputs` to `false` and clean old indexes. They contain absolute local paths and belong in ignored build output.
+For a multi-target project, build all target frameworks. The editor uses contracts, C# files and reference paths present in every available target list. For example, a shared declaration is visible in a project targeting .NET Standard 2.0 and .NET 10, while a .NET 10-only declaration stays out of shared completion. Different root namespaces have no common default. Clean stale indexes after removing a target. Rename stays disabled with multiple lists.
+
+With no index or a custom intermediate directory, the server estimates membership from the project XML, including common exclusions and literal AdditionalFiles paths. It does not run MSBuild. Check conditional items and imported settings against the build. To stop writing local input lists, set `WriteCodeContractEditorInputs` to `false` and clean old indexes. They contain absolute local paths and belong in ignored build output.
 
 ## Discover types and operations
 
@@ -66,13 +68,22 @@ data Survey
 
 Hover over inline, the synchronous marker or an operation name. The operation shows the generated request, return type and inferred REST method and name. Complex attribute expressions and host URL configuration can require a build to resolve. Completion works best with one declaration per line and accessible DSL types. The syntax-only installer continues to provide snippets.
 
+If a referenced library declares the public enum `Shipping.State`, the editor can use the assembly metadata to show its name and assembly on hover. Try completion immediately after the equals sign or the dot in this example after building the project.
+
+```codecontract
+using Status = Shipping.State;
+data Order {
+    Status Current = Status.Ready;
+}
+```
+
 ## Find a declaration
 
 Try F12 on a typed property and open the outline to see the file's declarations. Find All References searches the available DSL files. In a known project it also looks for bound uses in that project and direct C# callers in the workspace. Transitive references and embedded expressions can be missing.
 
 VS Code registers workspace symbols for Ctrl+T. Open the repository folder and try F12 on ISampleDslService in SampleDslService.cs. For a trusted workspace the provider checks the active C# project and direct project references. It offers a DSL location when Roslyn binds the identifier to a generated symbol. Other providers may offer additional destinations.
 
-If F12 cannot resolve an identifier, run **Go to Contract Definition**. This command searches by name and lets you choose among matches. Confirm the project and namespace. From DSL, C# lookup can use source in the same project or matching workspace symbols provided by the C# extension. Metadata-only symbols may be unavailable.
+If F12 cannot resolve an identifier, run **Go to Contract Definition**. This command searches by name and lets you choose among matches. Confirm the project and namespace. From DSL, try F12 on BaseServiceResponse in the sample with the repository open. The server searches local and directly referenced C# projects for visible declarations and follows type aliases. Include both projects in the workspace. Metadata alone can provide hover and completion without a source location.
 
 Visual Studio receives the language server's document, definition, folding, reference and workspace symbol capabilities. Native Ctrl+T participation and navigation from C# have not been verified there. The VS Code command is specific to that editor.
 

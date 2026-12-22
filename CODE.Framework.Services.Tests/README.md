@@ -137,6 +137,8 @@ See the repository README's [API-key usage](../README.md#api-keys) for server re
 
 ## Contract editor checks
 
+Run `node --test Editor/Tests/complex.cjs` after building the Release language server and restoring the solution. The test builds two target frameworks with the checkout's generator and MSBuild targets. The temporary projects use cached dependencies. It also exercises multiple workspace folders and sample navigation without a C# host provider. The full editor verification includes this suite.
+
 For an upgrade run, retain a trusted earlier VSIX under `Editor/bin/0.9.0` and run `./Editor/Verify.ps1 -VSCodeHost -UpgradeFrom 0.9.0` with the VS Code CLI on PATH. Substitute the version you retained. Omit the upgrade argument to test a clean install. Inspect `Editor/bin/<version>/verification.json` for package hashes, host coverage and installed bytes. The report records the latest successful run. Check the hashes against the current files before using it as release evidence.
 
 The isolated VS Code host uses disposable sample copies for rename checks. It supplies approval and cancellation to the packaged review function, checks stale versions and dirty C# sources, and runs the editor undo command. Verify a multi-file DSL and C# undo separately before release.
