@@ -1,6 +1,8 @@
 # CODE Framework Services Contract DSL extensions for Visual Studio and VS Code
 
-**Implementation specification · Proposed · December 22, 2026**
+**Implementation specification · Preview 0.8.2 · December 22, 2026**
+
+See the [editor guide](../Services/Editor.md) for current behavior and the [preview verification record](#preview-verification-record) for release status. The milestones below retain the original target scope.
 
 The first usable release should let a developer install either extension, edit a .codecontract file, see errors as they type and choose a valid enum value without building. Later releases add navigation across DSL and C# files, formatting, safe refactoring and previews.
 
@@ -122,3 +124,25 @@ Automate packaging, versioning and release checks for both marketplaces. Documen
 - **Evidence.** Attach test results and per-editor limitations to each release record. Keep native C# navigation, workspace search, generated error mapping and cross-language undo as explicit decisions until proven on each host.
 
 The initial estimate is **35–68 engineering days** across eight milestones. Revisit the range after the Milestone 1 integration experiments. The first preview requires Milestones 1 through 3. Later milestones depend on reliable symbol identity and project context, particularly for edits spanning multiple files.
+
+## Preview verification record
+
+The 0.8.2 packages are local previews. Framework 2.4.8 and the extensions have independent versions. Both packages include the shared server and existing Roslyn and Markdig dependencies. VS Code uses its built-in APIs and Node streams. Visual Studio uses the installed IDE assemblies. Neither adapter adds a runtime dependency to a contracts application.
+
+| Check | Observed result on Windows ARM64 |
+| --- | --- |
+| Existing Services tests | 374 passed |
+| Editor protocol and client tests | 16 passed, including cancellation, stale edits, identifier ranges, mixed-language references and renames |
+| Highlight.js tests | 20 passed |
+| NuGet smoke test | Generator registration, implicit and explicit inputs and downstream consumer compilation passed |
+| VS Code 1.151.1 | Isolated installation, activation, restart, workspace search, outline, hover, C# definition lookup, generated pane and removal passed |
+| Visual Studio 17.14 | Experimental installation and launch tested during development. The 0.8.2 adapter started its packaged server and retrieved generated code and both Save routes in a headless check |
+| VSIX size | VS Code 3.82 MB archived and 10.53 MB expanded. Visual Studio 3.84 MB archived and 10.54 MB expanded |
+
+One 100-document run on a Snapdragon X 12-core X1E80100 recorded 104 ms startup, 68 ms indexing and 66 MB peak working set. Across 20 edits, median and 95th percentile times were 1.6 and 2.7 ms for completion and 94 and 99 ms for diagnostics including debounce. The fixture uses small in-memory contracts. Disk-heavy solutions and full IDE latency require separate measurement. The thresholds in Editor/Tests/performance.cjs are provisional review limits.
+
+### Remaining release checks
+
+- Verify the Visual Studio margin, native Ctrl+T, C# navigation, diagnostics, installation, upgrade and removal together on the final build. The interactive check stopped at the IDE account prompt. Verify VS Code with other C# providers enabled and check additional supported desktop configurations.
+- Verify project discovery for custom MSBuild item lists, linked files, aliases and external assemblies. Build diagnostics in generated files still require source mapping where reliable. Test solution-wide rename coverage, stale files, cancellation and undo before enabling Visual Studio rename.
+- Recheck the current release on representative large solutions, record observed limitations and preserve rollback packages. Verify publisher ownership, marketplace metadata and signing requirements for each target. Obtain release approval before uploading either package.

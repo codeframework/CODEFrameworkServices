@@ -2,6 +2,7 @@
 
 ## 2.4.8
 
+- Added 0.8.2 preview packaging and verification, Visual Studio preview controls, VS Code C# definition lookup, local references and additional code actions. Corrected identifier locations for implied string properties.
 - Added read-only VS Code previews and shared CRUD and message-pair snippets.
 - Added contract code actions and a VS Code rename preview for supported project layouts.
 - Added document, selection and on-type formatting with generated output checks.
@@ -9,4 +10,4 @@
 - Added enum completion and operation Quick Info in the editor previews.
 - Added live DSL syntax and recursive initializer diagnostics to the editor previews.
 - Added [local editor previews](../Services/Editor.md) with shared syntax assets and language server startup.
-- Added the [implementation specification for Visual Studio and VS Code contract extensions](../Specs/ContractDslExtensions.md). The proposed extensions are still in planning.
+- Added the [implementation specification for Visual Studio and VS Code contract extensions](../Specs/ContractDslExtensions.md).

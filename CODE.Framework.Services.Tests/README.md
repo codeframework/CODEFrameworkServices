@@ -137,4 +137,15 @@ See the repository README's [API-key usage](../README.md#api-keys) for server re
 
 ## Contract editor checks
 
-Run `./Editor/Package.ps1` then `node --test Editor/Tests/protocol.cjs` at the repository root. For a VS Code host check install the package in an isolated profile and pass the extracted extension directory as `--extensionDevelopmentPath` and the absolute path of `Editor/Tests/host.cjs` as `--extensionTestsPath`. Check Visual Studio separately in an experimental instance with the sample contract. See the [editor guide](../Docs/Services/Editor.md).
+Run these checks from the solution root on Windows with PowerShell 7, the .NET SDK, Node.js, Visual Studio and the VS Code CLI.
+
+```powershell
+./Editor/Verify.ps1 -VSCodeHost
+./CODE.Framework.Services.Tests/Test-DslPackage.ps1
+dotnet build CODE.Framework.sln
+dotnet test CODE.Framework.Services.Tests/CODE.Framework.Services.Tests.csproj
+```
+
+The first command builds the extensions, checks archive contents, size and version, reports SHA-256 hashes, loads the extracted Visual Studio client in a separate Windows PowerShell process and runs the protocol and performance tests. It then installs the VS Code package in a disposable profile, runs the host checks and uninstalls it. That host uses a copied sample workspace with other extensions and the trust prompt disabled for that process. Omit the host switch for headless adapter and protocol checks.
+
+Run `node --test Editor/Tests/protocol.cjs` after building the server in Release for a faster iteration. The adapter test exercises the actual client streams without displaying a Visual Studio window. Check the margin, navigation, theme and command interactions separately in a Visual Studio experimental profile. See the [editor guide](../Docs/Services/Editor.md) and [release checks](../Docs/Specs/ContractDslExtensions.md#preview-verification-record).

@@ -1,6 +1,16 @@
 # Editing service contracts
 
-The optional extensions share a .NET language server. Projects still build without them. See the [DSL reference](Contract%20DSL.md) for syntax and the [specification](../Specs/ContractDslExtensions.md) for planned work.
+The **0.8.2 preview** adds editor support for `.codecontract` files. Both extensions share a .NET language server. Projects still build without them. See the [DSL reference](Contract%20DSL.md) for syntax and the [specification](../Specs/ContractDslExtensions.md) for release criteria.
+
+| Feature | VS Code | Visual Studio |
+| --- | --- | --- |
+| Diagnostics, completion, Quick Info, DSL navigation and formatting | Editor providers | Language server capabilities |
+| C# to DSL | Definition provider and command | Native C# navigation remains with Visual Studio |
+| Find declarations | Ctrl+T and outline | Workspace and document symbol responses, host integration pending verification |
+| Rename | Project-scoped preview | Disabled pending safe preview and undo integration |
+| Generated C# and route previews | Read-only documents | Editor margin, adapter tested, UI check pending |
+| Scaffolding | Command and snippets | Snippets |
+| Operation labels | Optional CodeLens | Use Quick Info |
 
 ## Install a local preview
 
@@ -19,7 +29,7 @@ The VS Code preview upgrades the existing code-framework.codecontract extension.
 
 The first packages used version 0.1.28 to upgrade 0.1.27. On Windows ARM64 the launch checks used Visual Studio 17.14 and VS Code 1.151.1. Visual Studio loaded the server in an experimental profile. VS Code activated and restarted it in an isolated profile. Other platforms, visual theme behavior and coexistence with third-party navigation providers require separate testing.
 
-In VS Code, check CODE Framework Contracts in Output and run Restart Contract Server. In Visual Studio reopen the IDE after correcting a missing runtime. Grammar and snippet files are packaged separately from the server.
+In VS Code, check CODE Framework Contracts in Output and run Restart Contract Server. In Visual Studio use Restart contract server below the contract editor or reopen the IDE after correcting a missing runtime. Grammar and snippet files are packaged separately from the server.
 
 ## Diagnose an unsaved contract
 
@@ -30,7 +40,9 @@ data Customer { Address Address; }
 data Address { Customer Owner; }
 ```
 
-With a trusted VS Code folder, the server looks for a single enclosing C# project and reads default contract files and a literal RootNamespace. It skips nested projects and build output. Without that context, including the initial Visual Studio adapter, it groups open contracts by directory. Keep related files open in this mode. Imported MSBuild properties, linked files and custom item lists require build verification. Compiler diagnostics in generated C# keep their original locations. The editor does not redirect arbitrary compiler errors.
+In a trusted VS Code folder or when Visual Studio supplies a local solution root, the server looks for one enclosing C# project. It reads default contract files and a literal RootNamespace and skips nested projects and build output. Without that context it groups open contracts by directory. Keep related files open in this mode. Imported MSBuild properties, linked files and custom item lists require build verification.
+
+The editor also detects duplicate type and member names at DSL identifiers. Build errors in generated C# retain their original compiler locations. Inspect the generated preview alongside the declaration for errors that lack a DSL location.
 
 ## Discover types and operations
 
@@ -48,9 +60,11 @@ Hover over inline, the synchronous marker or an operation name. The operation sh
 
 ## Find a declaration
 
-Preview 0.4 supports F12 and Find All References for DSL types and enum members. Try F12 on a typed property and open the outline to see the file's declarations. References are local to the available DSL files and may miss aliases or embedded expressions.
+Try F12 on a typed property and open the outline to see the file's declarations. Find All References searches the available DSL files. In a known project it also looks for bound uses in local C# source. Aliases, embedded expressions and references from other projects can be missing.
 
-VS Code registers workspace symbols for Ctrl+T. From a C# identifier, run Go to Contract Definition. This command searches by name and lets you choose among matches. Confirm the project and namespace. Native C# F12 remains with the C# extension. From DSL, C# lookup can use source in the same project or matching workspace symbols provided by the C# extension. Metadata-only symbols may be unavailable.
+VS Code registers workspace symbols for Ctrl+T. Open the repository folder and try F12 on ISampleDslService in SampleDslService.cs. For a trusted workspace the provider checks the active C# project and direct project references. It offers a DSL location when Roslyn binds the identifier to a generated symbol. Other providers may offer additional destinations.
+
+If F12 cannot resolve an identifier, run **Go to Contract Definition**. This command searches by name and lets you choose among matches. Confirm the project and namespace. From DSL, C# lookup can use source in the same project or matching workspace symbols provided by the C# extension. Metadata-only symbols may be unavailable.
 
 Visual Studio receives the language server's document, definition, folding, reference and workspace symbol capabilities. Native Ctrl+T participation and navigation from C# have not been verified there. The VS Code command is specific to that editor.
 
@@ -68,12 +82,16 @@ Renaming GetItem to GetProduct also proposes GetProductRequest and GetProductRes
 
 The server reads source in the contracts project. It does not load a full solution compilation, external references, linked sources or unsaved C# buffers. Avoid rename for those scenarios. Unresolved bindings or name conflicts can prevent a preview. The Visual Studio adapter has no trusted project context for this operation.
 
-Use the light bulb on a recursive property to insert an explicit null initializer. Other actions can insert a summary or declare an operation's message type. Check whether a handwritten or imported type already exists before adding a declaration.
+Use the light bulb on a recursive property to insert an explicit null initializer. Other actions can insert a summary, import a namespace, qualify a type or declare an operation's message type. Check whether a handwritten or imported type already exists before adding a declaration. A simple inline request such as `GetItem({ inline id Id });` can be extracted when moving it to a named declaration preserves the emitted C#.
 
 ## Inspect generated code and routes
 
 With the sample contract active in VS Code preview 0.7, run Preview Generated Contract C# or Preview Contract REST Operations. A read-only pane refreshes on DSL changes. The server uses its bundled emitter and flags unknown or different generator versions. Verify the matching build before relying on inferred defaults. SaveCustomer shows POST and PUT. The explicit put on SaveCustomer2 narrows it to PUT. The list shows operation names and excludes deployment URLs and bound parameters.
 
-Enable codecontract.codeLens for method and async labels. Run Insert Contract Scaffold at an empty selection to insert a service, data type, message pair or CRUD operations. Both packages include the crud snippet for a contract body and message-pair for file scope. Use operation hover in Visual Studio. The preview panes and lens commands are currently VS Code features.
+In Visual Studio, use **Generated C#** or **REST operations** below the contract editor. Hide preview collapses the read-only pane. In VS Code enable `codecontract.codeLens` for method and async labels and, with project context, local C# reference counts. Run Insert Contract Scaffold at an empty selection to insert a service, data type, message pair or CRUD operations. Both packages include the crud snippet for a contract body and message-pair for file scope.
 
-<!-- guide-end -->
+## Upgrade or roll back
+
+Each build places both archives under `Editor/bin/<version>` when you build both targets. Keep a copy of each known-good version outside the build directory. Rebuilding a version replaces that version's local archives. Install a later VSIX over the existing extension and restart the editor. To roll back, uninstall the preview in the extension manager, restart, then install the archived VSIX for that editor. Do not install one editor's archive in the other.
+
+For syntax-only support, uninstall the extension before running the [original installer](Contract%20DSL.md#highlight-and-complete-contracts-in-an-editor). Removing the extension leaves the project and generator configuration unchanged.
