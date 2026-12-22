@@ -1,13 +1,13 @@
 # Editing service contracts
 
-The **0.9.0 preview** adds editor support for `.codecontract` files. Both extensions share a .NET language server. Projects still build without them. See the [DSL reference](Contract%20DSL.md) for syntax and the [specification](../Specs/ContractDslExtensions.md) for release criteria.
+The **0.9.1 preview** adds editor support for `.codecontract` files. Both extensions share a .NET language server. Projects still build without them. See the [DSL reference](Contract%20DSL.md) for syntax and the [specification](../Specs/ContractDslExtensions.md) for release criteria.
 
 | Feature | VS Code | Visual Studio |
 | --- | --- | --- |
 | Diagnostics, completion, Quick Info, DSL navigation and formatting | Editor providers | Language server capabilities |
 | C# to DSL | Definition provider and command | Native C# navigation remains with Visual Studio |
 | Find declarations | Ctrl+T and outline | Workspace and document symbol responses, host integration pending verification |
-| Rename | Project-scoped preview | Disabled pending safe preview and undo integration |
+| Rename | Contracts and direct C# callers | Disabled pending safe preview and undo integration |
 | Generated C# and route previews | Read-only documents | Editor margin, adapter tested, UI check pending |
 | Scaffolding | Command and snippets | Snippets |
 | Operation labels | Optional CodeLens | Use Quick Info |
@@ -68,7 +68,7 @@ Hover over inline, the synchronous marker or an operation name. The operation sh
 
 ## Find a declaration
 
-Try F12 on a typed property and open the outline to see the file's declarations. Find All References searches the available DSL files. In a known project it also looks for bound uses in local C# source. Aliases, embedded expressions and references from other projects can be missing.
+Try F12 on a typed property and open the outline to see the file's declarations. Find All References searches the available DSL files. In a known project it also looks for bound uses in that project and direct C# callers in the workspace. Transitive references and embedded expressions can be missing.
 
 VS Code registers workspace symbols for Ctrl+T. Open the repository folder and try F12 on ISampleDslService in SampleDslService.cs. For a trusted workspace the provider checks the active C# project and direct project references. It offers a DSL location when Roslyn binds the identifier to a generated symbol. Other providers may offer additional destinations.
 
@@ -84,11 +84,13 @@ The formatter keeps line endings and blank lines, skips partial selections and l
 
 ## Review a contract change
 
-In preview 0.6, open a trusted VS Code folder with a single enclosing SDK-style project and save handwritten C# changes first. Invoke Rename Symbol on a DSL declaration. Review every proposed file, line and replacement. Cancel if the scope is incomplete. The server checks identifiers against generated C# and binds local C# references using Roslyn. Generated files are never edit targets.
+Open a trusted VS Code folder with a single enclosing SDK-style project and save handwritten C# changes first. Invoke Rename Symbol on a DSL declaration. Review every proposed file, line and replacement. Cancel if the scope is incomplete. The server checks identifiers against generated C# and binds C# references separately for each direct caller using Roslyn. Generated files are never edit targets.
 
 Renaming GetItem to GetProduct also proposes GetProductRequest and GetProductResponse when their names are implied and their DSL declarations can be resolved. Explicit message names stay independent. Check inferred HTTP methods and routes, serialized member names and downstream clients. Build affected projects and run their tests after accepting. Use workspace undo to reverse the edit.
 
-The server checks the contracts project on disk. Save C# buffers first and review downstream callers separately. A project newer than its input list, multiple target indexes, shared contracts, unresolved bindings or name conflicts can prevent a preview. Visual Studio rename remains disabled pending preview and undo checks.
+Open the folder containing both projects to include callers with a direct ProjectReference. For example, renaming Customer.Count to Total also updates a bound customer.Count in a caller that imports Customer through an alias. A different type's Count stays unchanged. Save C# files in the affected projects first. If a document changes during review, request a fresh preview.
+
+Check transitive callers, external clients, generated code and conditional builds separately. A direct caller with its own DSL files or incomplete project inputs can block the operation. A project newer than its input list, multiple target indexes, shared contracts, unresolved bindings or name conflicts can prevent a preview. Visual Studio rename remains disabled pending preview and undo checks.
 
 Use the light bulb on a recursive property to insert an explicit null initializer. Other actions can insert a summary, import a namespace, qualify a type or declare an operation's message type. Check whether a handwritten or imported type already exists before adding a declaration. A simple inline request such as `GetItem({ inline id Id });` can be extracted when moving it to a named declaration preserves the emitted C#.
 

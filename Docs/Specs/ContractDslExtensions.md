@@ -147,6 +147,10 @@ On Windows ARM64, 378 Services tests, 18 editor tests, the NuGet consumer, both 
 
 With 300 disk files in three projects and one open overlay, initial symbol search took 332 ms and peak server working set was 81 MB. Over 20 edits, median and 95th percentile completion took 4.3 and 10.4 ms. Diagnostics took 94 and 99 ms including debounce. This synthetic fixture measures the server separately from UI latency.
 
+### 0.9.1 verification
+
+All 19 protocol tests passed, including direct callers through C# aliases and shadowed types. The isolated VS Code host preserved a second test definition provider, rejected stale changes and dirty C# sources, and applied and undid a single-file workspace edit. The host test supplies the preview decision. Cross-language undo, the native confirmation dialog and coexistence with production C# tooling still need integration checks.
+
 ### Remaining release checks
 
 - Verify the Visual Studio margin, native Ctrl+T, C# navigation, diagnostics, installation, upgrade and removal together on the final build. The interactive check stopped at the IDE account prompt. Verify VS Code with other C# providers enabled and check additional supported desktop configurations.

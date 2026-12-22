@@ -2,6 +2,7 @@
 
 ## 2.4.8
 
+- Extended references and VS Code rename to direct C# project callers in preview 0.9.1. Unsaved C# changes in the analyzed files block rename.
 - Added [build-selected editor inputs](../Services/Editor.md#refresh-project-inputs) for linked files, exclusions and assembly completion in the 0.9.0 preview.
 
 - Mapped compiler diagnostics on generated declarations to [contract source lines](../Services/Contract%20DSL.md#compiler-diagnostic-locations), with an opt-out for generated locations.
