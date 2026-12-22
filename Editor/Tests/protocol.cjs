@@ -122,3 +122,50 @@ test('formatting preserves comments, expressions, ranges and idempotence', { tim
     change(rpc, 'Format', 3, 'data   Item{')
     assert.deepEqual(await rpc.request('textDocument/formatting', params), [])
 })
+
+async function project(t, code, cs) {
+    const fs = require('node:fs')
+    const parent = path.resolve(__dirname, '../obj')
+    fs.mkdirSync(parent, { recursive: true })
+    const dir = fs.mkdtempSync(path.join(parent, 'contracts-'))
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+    fs.writeFileSync(path.join(dir, 'Contracts.csproj'), '<Project Sdk="Microsoft.NET.Sdk"/>')
+    fs.writeFileSync(path.join(dir, 'Consumer.cs'), cs)
+    const rootUri = pathToFileURL(dir).href
+    const document = { uri: pathToFileURL(path.join(dir, 'Service.codecontract')).href, version: 1 }
+    const rpc = new Rpc(dll, () => {}, () => {}, () => {})
+    t.after(() => rpc.stop())
+    await rpc.request('initialize', { workspaceFolders: [{ uri: rootUri }], initializationOptions: { trusted: true } })
+    rpc.send('initialized', {})
+    rpc.send('textDocument/didOpen', { textDocument: { ...document, text: code } })
+    return (method, line, character, extra) => rpc.request('textDocument/' + method, { textDocument: document, position: { line, character }, ...extra })
+}
+
+test('rename binds handwritten usages and rejects collisions', { timeout: 15000 }, async t => {
+    const ask = await project(t, 'data Customer { int Count; int Size; }',
+        'namespace Contracts; class Consumer { int Read(Customer customer) => customer.Count; int Count; }')
+    const result = await ask('rename', 0, 21, { newName: 'Total' })
+    assert.equal(result.documentChanges.length, 2)
+    assert.deepEqual(result.documentChanges.map(d => d.edits.length), [1, 1])
+    assert.equal(result.documentChanges[0].textDocument.version, 1)
+    assert.equal(await ask('rename', 0, 21, { newName: 'Size' }), null)
+    assert.equal(await ask('rename', 0, 21, { newName: 'int' }), null)
+})
+
+test('code action breaks implicit initializer cycle', { timeout: 10000 }, async t => {
+    const rpc = await session(t)
+    open(rpc, 'Loop', 'data Loop { Loop Child; }')
+    const result = await query(rpc, 'codeAction', 'Loop', 0, 18, { range: { start: { line: 0 } } })
+    assert.equal(result[0].edit.changes[uri('Loop')][0].newText, ' = null')
+})
+
+test('rename distinguishes conventional and explicit message types', { timeout: 15000 }, async t => {
+    const text = 'contract IService {\n GetItem;\n ItemResponse GetOther(ItemRequest);\n}\n' +
+        'data GetItemRequest { }\ndata GetItemResponse { }\ndata ItemRequest { }\ndata ItemResponse { }'
+    const ask = await project(t, text, 'namespace Contracts; class Consumer { void Run(IService service) { service.GetItem(new GetItemRequest()); } }')
+    const implied = await ask('rename', 1, 4, { newName: 'GetProduct' })
+    assert.deepEqual(implied.documentChanges[0].edits.map(e => e.newText), ['GetProduct', 'GetProductRequest', 'GetProductResponse'])
+    assert.equal(implied.documentChanges[1].edits.length, 2)
+    const explicit = await ask('rename', 2, 17, { newName: 'GetThird' })
+    assert.deepEqual(explicit.documentChanges[0].edits.map(e => e.newText), ['GetThird'])
+})

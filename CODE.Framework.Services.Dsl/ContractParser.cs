@@ -752,6 +752,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         var firstName = AtInlineDataStart() ? null : ReadQualifiedName();
         string name;
         string response;
+        var implicitResponse = firstName == null;
         if (wrappedResponse || AtInlineDataStart())
         {
             var declaration = ParseInlineData(firstName, TextSpan.FromBounds(nameToken.SpanStart, Current.SpanStart), responseMetadata ?? ReadMetadata(), "response");
@@ -769,6 +770,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
             if (name.Contains("."))
                 throw new ContractSyntaxException("An operation name must be a single identifier.", TextSpan.FromBounds(nameToken.SpanStart, Current.SpanStart));
             response = $"{name}Response";
+            implicitResponse = true;
         }
         else
         {
@@ -778,8 +780,10 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         }
 
         var request = $"{name}Request";
+        var implicitRequest = true;
         if (Accept(SyntaxKind.OpenParenToken))
         {
+            implicitRequest = Current.IsKind(SyntaxKind.CloseParenToken) || AtInlineDataStart();
             if (!Current.IsKind(SyntaxKind.CloseParenToken)) request = ParseOperationRequest(request, dataTypes);
             if (Current.IsKind(SyntaxKind.CommaToken)) throw Error("An operation takes exactly one request type.");
             Expect(SyntaxKind.CloseParenToken, "')' after the request type");
@@ -794,7 +798,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         metadata.ApplyRestDefaults(explicitVerb ?? inferredVerb, restName);
 
         metadata.NameSpan = nameToken.Span;
-        return new OperationDefinition(name, isAsync, request, response, metadata);
+        return new OperationDefinition(name, isAsync, request, response, metadata, implicitRequest, implicitResponse);
     }
 
     private string ParseOperationRequest(string defaultName, List<DataDefinition> dataTypes)
@@ -1134,8 +1138,10 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         internal DeclarationMetadata Metadata { get; } = metadata;
     }
 
-    internal sealed class OperationDefinition(string name, bool isAsync, string request, string response, DeclarationMetadata metadata)
+    internal sealed class OperationDefinition(string name, bool isAsync, string request, string response, DeclarationMetadata metadata, bool implicitRequest, bool implicitResponse)
     {
+        internal bool ImplicitRequest { get; } = implicitRequest;
+        internal bool ImplicitResponse { get; } = implicitResponse;
         internal string Name { get; } = name;
         internal bool IsAsync { get; } = isAsync;
         internal string Request { get; } = request;

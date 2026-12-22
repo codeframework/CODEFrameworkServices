@@ -20,6 +20,44 @@ function activate(context) {
     context.subscriptions.push(symbolsChanged)
     const location = item => new vscode.Location(vscode.Uri.parse(item.uri), range(item.range))
     const symbol = s => new vscode.SymbolInformation(s.name, s.kind - 1, s.containerName, location(s.location))
+    context.subscriptions.push(vscode.languages.registerCodeActionsProvider(selector, {
+        async provideCodeActions(doc, selection, _, token) {
+            const sent = { start: selection.start, end: selection.end }
+            const actions = await query('codeAction', doc, selection.start, token, { range: sent })
+            return actions?.map(item => {
+                const action = new vscode.CodeAction(item.title, item.kind === 'quickfix' ? vscode.CodeActionKind.QuickFix : vscode.CodeActionKind.RefactorRewrite)
+                action.edit = new vscode.WorkspaceEdit()
+                for (const [uri, edits] of Object.entries(item.edit.changes))
+                    for (const edit of edits) action.edit.replace(vscode.Uri.parse(uri), range(edit.range), edit.newText)
+                return action
+            })
+        }
+    }), vscode.languages.registerRenameProvider(selector, {
+        async provideRenameEdits(doc, pos, newName, token) {
+            const result = await query('rename', doc, pos, token, { newName })
+            if (token.isCancellationRequested) return
+            if (!result) throw new Error('Cannot verify this rename. Check project context, unresolved references and name conflicts.')
+            const edit = new vscode.WorkspaceEdit()
+            const preview = []
+            const versions = []
+            for (const file of result.documentChanges) {
+                const source = await workspace.openTextDocument(vscode.Uri.parse(file.textDocument.uri))
+                if (source.getText() !== file.original || (file.textDocument.version != null && source.version !== file.textDocument.version))
+                    throw new Error('Source changed. Retry the rename.')
+                versions.push([source, source.version])
+                for (const change of file.edits) {
+                    const span = range(change.range)
+                    preview.push(workspace.asRelativePath(source.uri) + ' (' + (span.start.line + 1) + ') ' + source.getText(span) + ' → ' + change.newText)
+                    edit.replace(source.uri, span, change.newText)
+                }
+            }
+            const detail = 'Review public API, inferred REST routes and serialized names. Only this project is analyzed.\n\n' + preview.join('\n')
+            const choice = await window.showWarningMessage('Rename contract symbol?', { modal: true, detail }, 'Rename')
+            if (!choice || token.isCancellationRequested) return
+            if (versions.some(([source, version]) => source.isClosed || source.version !== version)) throw new Error('Source changed. Retry the rename.')
+            return edit
+        }
+    }))
     async function format(method, doc, pos, token, extra) {
         const edits = await query(method, doc, pos, token, extra)
         return edits?.map(e => vscode.TextEdit.replace(range(e.range), e.newText))

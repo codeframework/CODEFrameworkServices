@@ -43,6 +43,8 @@ internal sealed class Server
                     completionProvider = new { triggerCharacters = new[] { "=", "." } },
                     hoverProvider = true,
                     definitionProvider = true,
+                    codeActionProvider = true,
+                    renameProvider = true,
                     referencesProvider = true,
                     documentSymbolProvider = true,
                     workspaceSymbolProvider = true,
@@ -83,6 +85,8 @@ internal sealed class Server
                         "textDocument/documentSymbol" => navigation.Outline(),
                         "textDocument/references" => navigation.References((bool?)parameters["context"]?["includeDeclaration"] == true, token),
                         "textDocument/foldingRange" => navigation.Folding(),
+                        "textDocument/codeAction" => new Refactoring(language, navigation).Actions(parameters),
+                        "textDocument/rename" => new Refactoring(language, navigation).Rename((string)parameters["newName"]!, token),
                         "textDocument/formatting" or "textDocument/rangeFormatting" or "textDocument/onTypeFormatting" => Formatter.Format(language, parameters, token),
                         _ => null
                     };

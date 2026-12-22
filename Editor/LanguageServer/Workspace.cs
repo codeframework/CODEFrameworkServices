@@ -103,10 +103,10 @@ internal sealed class Workspace
     internal static IEnumerable<string> SourceFiles(string project, CancellationToken token)
     {
         if (!File.Exists(project)) yield break;
-        foreach (var path in Enumerate(Path.GetDirectoryName(project)!, "*.cs", token)) yield return path;
+        foreach (var path in Enumerate(Path.GetDirectoryName(project)!, "*.cs", token, true)) yield return path;
     }
 
-    private static IEnumerable<string> Enumerate(string root, string pattern, CancellationToken token)
+    private static IEnumerable<string> Enumerate(string root, string pattern, CancellationToken token, bool stopAtProjects = false)
     {
         var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden };
         var queue = new Stack<string>();
@@ -116,7 +116,10 @@ internal sealed class Workspace
             token.ThrowIfCancellationRequested();
             foreach (var file in Directory.EnumerateFiles(folder, pattern, options)) yield return file;
             foreach (var child in Directory.EnumerateDirectories(folder, "*", options))
-                if (Path.GetFileName(child) is not ("bin" or "obj" or "node_modules") && !Path.GetFileName(child).StartsWith('.')) queue.Push(child);
+            {
+                if (Path.GetFileName(child) is "bin" or "obj" or "node_modules" || Path.GetFileName(child).StartsWith('.')) continue;
+                if (!stopAtProjects || !Directory.EnumerateFiles(child, "*.csproj", options).Any()) queue.Push(child);
+            }
         }
     }
 
