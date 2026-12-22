@@ -46,4 +46,12 @@ data Survey
 
 Hover over inline, the synchronous marker or an operation name. The operation shows the generated request, return type and inferred REST method and name. Complex attribute expressions and host URL configuration can require a build to resolve. Completion works best with one declaration per line and accessible DSL types. The syntax-only installer continues to provide snippets.
 
+## Find a declaration
+
+Preview 0.4 supports F12 and Find All References for DSL types and enum members. Try F12 on a typed property and open the outline to see the file's declarations. References are local to the available DSL files and may miss aliases or embedded expressions.
+
+VS Code registers workspace symbols for Ctrl+T. From a C# identifier, run Go to Contract Definition. This command searches by name and lets you choose among matches. Confirm the project and namespace. Native C# F12 remains with the C# extension. From DSL, C# lookup can use source in the same project or matching workspace symbols provided by the C# extension. Metadata-only symbols may be unavailable.
+
+Visual Studio receives the language server's document, definition, folding, reference and workspace symbol capabilities. Native Ctrl+T participation and navigation from C# have not been verified there. The VS Code command is specific to that editor.
+
 <!-- guide-end -->

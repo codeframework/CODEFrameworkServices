@@ -2,6 +2,7 @@
 
 ## 2.4.8
 
+- Added contract outline, search, references, folding and definition lookup.
 - Added enum completion and operation Quick Info in the editor previews.
 - Added live DSL syntax and recursive initializer diagnostics to the editor previews.
 - Added [local editor previews](../Services/Editor.md) with shared syntax assets and language server startup.
