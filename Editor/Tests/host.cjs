@@ -12,5 +12,7 @@ exports.run = async () => {
     await vscode.commands.executeCommand('codecontract.restart')
     assert.ok(api.ready())
     const results = await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', doc.uri)
+    const hover = await vscode.commands.executeCommand('vscode.executeHoverProvider', doc.uri, doc.positionAt(doc.getText().indexOf('GetCustomer;')))
+    assert.ok(hover.some(h => h.contents.some(c => c.value.includes('GetCustomerResponse'))))
     console.log('Contract host passed. Native symbols:', results?.length)
 }

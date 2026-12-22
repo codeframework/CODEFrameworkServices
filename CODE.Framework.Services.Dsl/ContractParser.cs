@@ -124,6 +124,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
     {
         followingMetadata = null;
         Advance();
+        metadata.NameSpan = Current.Span;
         var name = ReadIdentifier("a contract name");
         var hasOpeningBrace = Current.IsKind(SyntaxKind.OpenBraceToken) && !StartsWithInlineResponse();
         if (hasOpeningBrace) Advance();
@@ -191,6 +192,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         var start = Current.SpanStart;
         var firstCommentIndex = _customCommentOffsets.Count;
         Advance();
+        metadata.NameSpan = Current.Span;
         ReadIdentifier("an enum name");
         if (Accept(SyntaxKind.ColonToken)) ReadDataType();
         Expect(SyntaxKind.OpenBraceToken, "'{' to open the enum");
@@ -264,13 +266,14 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         }
 
         return new EnumDefinition(enumSyntax.Identifier.ValueText, declaration, new HashSet<string>(enumSyntax.Members.Select(member => member.Identifier.ValueText), StringComparer.Ordinal),
-            metadata, documentedMembers);
+            metadata, documentedMembers, enumSyntax);
     }
 
     private DataDefinition ParseData(DeclarationMetadata metadata, out DeclarationMetadata? followingMetadata)
     {
         followingMetadata = null;
         Advance();
+        metadata.NameSpan = Current.Span;
         var name = ReadIdentifier("a data type name");
         var baseType = Accept(SyntaxKind.ColonToken) ? ReadDataType() : null;
         var hasOpeningBrace = Accept(SyntaxKind.OpenBraceToken);
@@ -790,6 +793,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
         var inferredVerb = prefix == SaveRestPrefix ? "PostOrPut" : prefix ?? "Post";
         metadata.ApplyRestDefaults(explicitVerb ?? inferredVerb, restName);
 
+        metadata.NameSpan = nameToken.Span;
         return new OperationDefinition(name, isAsync, request, response, metadata);
     }
 
@@ -1095,8 +1099,9 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
     }
 
     internal sealed class EnumDefinition(string name, string declaration, HashSet<string> members, DeclarationMetadata metadata,
-        IReadOnlyList<EnumMemberDocumentation> documentedMembers)
+        IReadOnlyList<EnumMemberDocumentation> documentedMembers, EnumDeclarationSyntax syntax)
     {
+        internal EnumDeclarationSyntax Syntax { get; } = syntax;
         internal string Name { get; } = name;
         internal string Declaration { get; } = declaration;
         internal DeclarationMetadata Metadata { get; } = metadata;
@@ -1141,6 +1146,7 @@ internal sealed class ContractParser(SourceText source, string text, Cancellatio
     internal sealed class DeclarationMetadata(ContractDocumentation documentation, string? csharpDocumentation, List<string> attributes, HashSet<string> attributeNames,
         (int Index, AttributeSyntax Attribute)? rest, AttributeSyntax? restUrlParameter)
     {
+        internal TextSpan NameSpan { get; set; }
         internal ContractDocumentation Documentation { get; } = documentation;
         internal string? CSharpDocumentation { get; } = csharpDocumentation;
         internal IReadOnlyList<string> Attributes => attributes;

@@ -5,11 +5,31 @@ const { workspace, window } = vscode
 let client, restart, attempts = 0
 const identifier = doc => ({ uri: doc.uri.toString(), version: doc.version })
 const matches = doc => doc.languageId === 'codecontract' && doc.uri.scheme === 'file'
+const selector = { language: 'codecontract', scheme: 'file' }
+const range = ({ start, end }) => new vscode.Range(start.line, start.character, end.line, end.character)
+async function query(method, doc, position, token, extra = {}) {
+    if (!client?.ready) return
+    const version = doc.version
+    const params = { textDocument: identifier(doc), position, ...extra }
+    const result = await client.request('textDocument/' + method, params, token)
+    if (version === doc.version && !token?.isCancellationRequested) return result
+}
 
 function activate(context) {
     const log = window.createOutputChannel('CODE Framework Contracts')
     const diagnostics = vscode.languages.createDiagnosticCollection('codecontract')
     context.subscriptions.push(diagnostics)
+    context.subscriptions.push(vscode.languages.registerCompletionItemProvider(selector, {
+        async provideCompletionItems(doc, pos, token) {
+            const items = await query('completion', doc, pos, token)
+            return items?.map(i => Object.assign(new vscode.CompletionItem(i.label), i, { kind: i.kind - 1 }))
+        }
+    }, '=', '.'), vscode.languages.registerHoverProvider(selector, {
+        async provideHover(doc, pos, token) {
+            const info = await query('hover', doc, pos, token)
+            if (info) return new vscode.Hover(new vscode.MarkdownString().appendText(info.contents.value), range(info.range))
+        }
+    }))
     function publish(method, params) {
         if (method !== 'textDocument/publishDiagnostics') return
         const uri = vscode.Uri.parse(params.uri)

@@ -37,7 +37,7 @@ internal sealed class Server
             {
                 _initialized = true;
                 _workspace.Configure(message["params"]);
-                var capabilities = new { textDocumentSync = 1 };
+                var capabilities = new { textDocumentSync = 1, completionProvider = new { triggerCharacters = new[] { "=", "." } }, hoverProvider = true };
                 await ReplyAsync(output, id, new { capabilities, serverInfo = new { name = "CODE Framework Contracts" } });
             }
             else if (method == "shutdown")
@@ -46,6 +46,23 @@ internal sealed class Server
                 _analysis?.Cancel();
                 await _pending;
                 await ReplyAsync(output, id, null);
+            }
+            else if (method is "textDocument/completion" or "textDocument/hover")
+            {
+                try
+                {
+                    var language = new Language(_workspace.Snapshot(), message["params"]!, CancellationToken.None);
+                    object? result = method switch
+                    {
+                        "textDocument/completion" => language.Complete(),
+                        _ => language.Hover()
+                    };
+                    await ReplyAsync(output, id, result);
+                }
+                catch (Exception exception)
+                {
+                    await ErrorAsync(output, id, -32602, $"Contract request failed ({exception.GetType().Name}).");
+                }
             }
             else
                 await ErrorAsync(output, id, -32601, "Unknown method.");

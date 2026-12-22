@@ -71,3 +71,21 @@ test('unsaved cross-file cycles, syntax errors and stale edits', { timeout: 1000
     rpc.send('textDocument/didClose', { textDocument: { uri: uri('Customer') } })
     assert.deepEqual((await next()).diagnostics, [])
 })
+
+const query = (rpc, method, name, line, character, extra = {}) => rpc.request('textDocument/' + method,
+    { textDocument: { uri: uri(name) }, position: { line, character }, ...extra })
+
+test('aliases, qualified values and operation info', { timeout: 10000 }, async t => {
+    const rpc = await session(t)
+    open(rpc, 'Status', 'namespace Shared\nenum Status {\n description: Initial state\n Draft, Published\n}')
+    const start = 'using State = Shared.Status;\ndata Survey {\n State? Status ='
+    open(rpc, 'Survey', start + '\n}')
+    const items = await query(rpc, 'completion', 'Survey', 2, 16)
+    assert.deepEqual(items.map(i => i.label), ['Draft', 'Published'])
+    assert.equal(items[0].documentation, 'Initial state')
+    change(rpc, 'Survey', 2, start + ' State.\n}')
+    assert.equal((await query(rpc, 'completion', 'Survey', 2, 23)).length, 2)
+    open(rpc, 'Service', 'contract IService {\n GetCustomer;\n}')
+    const result = await query(rpc, 'hover', 'Service', 1, 5)
+    assert.match(result.contents.value, /Task<GetCustomerResponse> GetCustomer\(GetCustomerRequest request\)\nGET Customer/)
+})
