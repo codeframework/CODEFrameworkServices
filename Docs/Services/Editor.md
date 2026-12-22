@@ -42,7 +42,7 @@ data Address { Customer Owner; }
 
 In a trusted VS Code folder or when Visual Studio supplies a local solution root, the server looks for one enclosing C# project. It reads default contract files and a literal RootNamespace and skips nested projects and build output. Without that context it groups open contracts by directory. Keep related files open in this mode. Imported MSBuild properties, linked files and custom item lists require build verification.
 
-The editor also detects duplicate type and member names at DSL identifiers. Build errors in generated C# retain their original compiler locations. Inspect the generated preview alongside the declaration for errors that lack a DSL location.
+The editor also detects duplicate type and member names at DSL identifiers. With the updated generator, compiler errors on generated declarations point to the original DSL file and line. See [compiler diagnostic locations](Contract%20DSL.md#compiler-diagnostic-locations). The extension alone cannot change the compiler's output.
 
 ## Discover types and operations
 

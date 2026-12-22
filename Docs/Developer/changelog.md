@@ -2,6 +2,7 @@
 
 ## 2.4.8
 
+- Mapped compiler diagnostics on generated declarations to [contract source lines](../Services/Contract%20DSL.md#compiler-diagnostic-locations), with an opt-out for generated locations.
 - Added 0.8.2 preview packaging and verification, Visual Studio preview controls, VS Code C# definition lookup, local references and additional code actions. Corrected identifier locations for implied string properties.
 - Added read-only VS Code previews and shared CRUD and message-pair snippets.
 - Added contract code actions and a VS Code rename preview for supported project layouts.

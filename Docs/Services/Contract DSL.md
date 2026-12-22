@@ -409,6 +409,27 @@ In a data property initializer, a single member name, optionally in parentheses,
 
 Keep existing member values stable when an enum is already used on the wire. Apply the same C# rules for flags and explicit numeric values.
 
+## Compiler diagnostic locations
+
+When the build supplies a project directory and an absolute contract path, the generator emits C# `#line` directives for interface, operation, named data class and property declarations. For example, if `MissingType` is unknown, CS0246 points to line 3 of this contract.
+
+```codecontract
+data Order
+{
+    MissingType Customer;
+}
+```
+
+The column still refers to generated C#. Enum bodies, attributes and other unmapped regions keep their generated locations. CODESVC001 and CODESVC002 already carry DSL spans and do not depend on these directives.
+
+Generated source contains the absolute DSL path when mapping is active. Line directives can affect caller file and line information in initializer expressions. To retain the previous behavior, set the following property in the project using the generator package.
+
+```xml
+<PropertyGroup>
+  <MapCodeContractDiagnostics>false</MapCodeContractDiagnostics>
+</PropertyGroup>
+```
+
 ## Highlight and complete contracts in an editor
 
 From the repository root on Windows, run the editor installer and reopen the editor. Pass `-Editor VisualStudio` or `-Editor VSCode` to install for just one editor.

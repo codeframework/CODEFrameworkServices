@@ -137,6 +137,8 @@ See the repository README's [API-key usage](../README.md#api-keys) for server re
 
 ## Contract editor checks
 
+The package check intentionally compiles an unknown property type. It requires CS0246 at the exact nested contract path and line, checks the generated C# location with `MapCodeContractDiagnostics=false`, then fixes the fixture and builds the downstream client.
+
 Run these checks from the solution root on Windows with PowerShell 7, the .NET SDK, Node.js, Visual Studio and the VS Code CLI.
 
 ```powershell
