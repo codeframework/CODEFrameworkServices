@@ -1,13 +1,13 @@
 # Editing service contracts
 
-The **0.9.2 preview** adds editor support for `.codecontract` files. Both extensions share a .NET language server. Projects still build without them. See the [DSL reference](Contract%20DSL.md) for syntax and the [specification](../Specs/ContractDslExtensions.md) for release criteria.
+The **0.9.3 preview** adds editor support for `.codecontract` files. Both extensions share a .NET language server. Projects still build without them. See the [DSL reference](Contract%20DSL.md) for syntax and the [specification](../Specs/ContractDslExtensions.md) for release criteria.
 
 | Feature | VS Code | Visual Studio |
 | --- | --- | --- |
 | Diagnostics, completion, Quick Info, DSL navigation and formatting | Editor providers | Language server capabilities |
 | C# to DSL | Definition provider and command | Native C# navigation remains with Visual Studio |
 | Find declarations | Ctrl+T and outline | Workspace and document symbol responses, host integration pending verification |
-| Rename | Contracts and direct C# callers | Disabled pending safe preview and undo integration |
+| Rename | Contracts and direct C# callers with [workspace undo](#undo-a-contract-rename) | Disabled pending safe preview and undo integration |
 | Generated C# and route previews | Read-only documents | Editor margin, adapter tested, UI check pending |
 | Scaffolding | Command and snippets | Snippets |
 | Operation labels | Optional CodeLens | Use Quick Info |
@@ -27,7 +27,7 @@ The VS Code preview upgrades the existing code-framework.codecontract extension.
 
 ## Check the server
 
-The first packages used version 0.1.28 to upgrade 0.1.27. On Windows ARM64 the launch checks used Visual Studio 17.14 and VS Code 1.151.1. Visual Studio loaded the server in an experimental profile. VS Code activated and restarted it in an isolated profile. Other platforms, visual theme behavior and coexistence with third-party navigation providers require separate testing.
+The first packages used version 0.1.28 to upgrade 0.1.27. On Windows ARM64 the launch checks used Visual Studio 17.14 and VS Code 1.151.1. Visual Studio loaded the server in an experimental profile. VS Code activated and restarted it in an isolated profile. The 0.9.3 preview also passed navigation and undo checks with Microsoft C# 11.10.7. Other platforms, themes and provider combinations need separate testing.
 
 In VS Code, check CODE Framework Contracts in Output and run Restart Contract Server. In Visual Studio use Restart contract server below the contract editor or reopen the IDE after correcting a missing runtime. Grammar and snippet files are packaged separately from the server.
 
@@ -104,6 +104,16 @@ Open the folder containing both projects to include callers with a direct Projec
 Check transitive callers, external clients, generated code and conditional builds separately. A direct caller with its own DSL files or incomplete project inputs can block the operation. A project newer than its input list, multiple target indexes, shared contracts, unresolved bindings or name conflicts can prevent a preview. Visual Studio rename remains disabled pending preview and undo checks.
 
 Use the light bulb on a recursive property to insert an explicit null initializer. Other actions can insert a summary, import a namespace, qualify a type or declare an operation's message type. Check whether a handwritten or imported type already exists before adding a declaration. A simple inline request such as `GetItem({ inline id Id });` can be extracted when moving it to a named declaration preserves the emitted C#.
+
+## Undo a contract rename
+
+In VS Code, an accepted rename is one workspace edit. For example, renaming `Customer.Id` to `Number` changes the contract declaration and bound uses such as `customer.Id` in C#. With a changed file active, use **Undo** once to restore the declaration and the callers together. **Redo** reapplies the rename. You can start from either language.
+
+- An earlier unsaved DSL change stays in the buffer after Undo. A later edit in the active file has its own undo step. Undo that edit first to reach the rename.
+- If you saved the renamed files, Undo restores the editor buffers. Save the restored files again and rebuild the affected projects to update the files on disk and regenerate C#.
+- Review the affected files before confirming. Undo covers the files in the workspace edit. External callers, published APIs and deployed endpoints are outside its scope.
+
+The 0.9.3 tests cover open files in one VS Code session. Keep the affected editors open while reviewing the result. Visual Studio rename remains disabled pending verification of its own preview and undo behavior.
 
 ## Inspect generated code and routes
 

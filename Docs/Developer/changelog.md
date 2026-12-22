@@ -2,6 +2,7 @@
 
 ## 2.4.8
 
+- Verified VS Code workspace undo and redo for mixed DSL and C# edits across two projects in preview 0.9.3. Fixed false stale-source warnings when C# files contain mixed line endings.
 - Improved multi-target completion, referenced enum Quick Info and C# navigation across projects with duplicate type names in the 0.9.2 editor preview.
 - Added an isolated VS Code upgrade and removal test, settings preservation and CLI rebuild checks, and a local verification report for both VSIX archives.
 - Extended references and VS Code rename to direct C# project callers in preview 0.9.1. Unsaved C# changes in the analyzed files block rename.

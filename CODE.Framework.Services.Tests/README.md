@@ -141,7 +141,16 @@ Run `node --test Editor/Tests/complex.cjs` after building the Release language s
 
 For an upgrade run, retain a trusted earlier VSIX under `Editor/bin/0.9.0` and run `./Editor/Verify.ps1 -VSCodeHost -UpgradeFrom 0.9.0` with the VS Code CLI on PATH. Substitute the version you retained. Omit the upgrade argument to test a clean install. Inspect `Editor/bin/<version>/verification.json` for package hashes, host coverage and installed bytes. The report records the latest successful run. Check the hashes against the current files before using it as release evidence.
 
-The isolated VS Code host uses disposable sample copies for rename checks. It supplies approval and cancellation to the packaged review function, checks stale versions and dirty C# sources, and runs the editor undo command. Verify a multi-file DSL and C# undo separately before release.
+The isolated VS Code host uses disposable sample copies for rename checks. It supplies approval and cancellation to the packaged review function, checks stale versions and dirty C# sources, and runs the editor undo command.
+
+After building the current VSIX, run these PowerShell 7 checks from the repository root with the VS Code CLI on PATH.
+
+```powershell
+./Editor/Tests/CSharpHost.ps1 -UndoOnly
+./Editor/Tests/CSharpHost.ps1
+```
+
+Both build a disposable two-project solution and use the packaged rename review function with a supplied approval decision. They invoke VS Code Undo and Redo from both languages, preserve unrelated edits, and build direct callers after saving renamed and restored operations. The fixture includes a C# file with mixed line endings. The second command also loads existing Microsoft C# and .NET runtime extensions, checks handwritten and generated definitions, and restarts the contract server. Use `-Extensions` for a nonstandard local extension directory. The test profile points the runtime extension at the installed dotnet executable. No regular profile changes are required.
 
 The NuGet smoke test checks the generator's editor input list for automatic inclusion, exclusions and manual-only builds. The protocol suite changes a project from XML discovery to build-selected files and verifies assembly completion. Run `node Editor/Tests/performance.cjs` after a Release server build to measure 100 open documents and 300 disk files across three projects. Compare the two JSON records separately.
 
