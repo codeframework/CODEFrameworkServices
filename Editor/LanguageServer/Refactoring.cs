@@ -127,8 +127,8 @@ internal sealed class Refactoring(Language language, Navigation navigation)
             if (file.Text.ToString(span) == symbol.Name) Replace(file, span, replacement);
         }
 
-        var project = new ProjectSources(language, token);
-        if (project.HasGeneratedSources) return null;
+        var project = new ProjectSources(language, token, includeCallers: true);
+        if (project.Incomplete) return null;
         var compilation = project.Compilation;
         var sources = project.Sources;
         var defaults = project.Defaults;
@@ -155,7 +155,7 @@ internal sealed class Refactoring(Language language, Navigation navigation)
 
         foreach (var (tree, document) in sources)
         {
-            var model = compilation.GetSemanticModel(tree);
+            var model = project.Model(tree);
             foreach (var node in tree.GetRoot(token).DescendantNodes().OfType<IdentifierNameSyntax>())
             {
                 if (!renames.Keys.Any(s => s.Name == node.Identifier.ValueText)) continue;
@@ -199,6 +199,7 @@ internal sealed class Refactoring(Language language, Navigation navigation)
 
         return new
         {
+            sources = sources.Values.Select(source => source.Uri).ToArray(),
             documentChanges = changes.Select(pair => new
             {
                 textDocument = new { uri = pair.Key.Uri, version = pair.Key.Version },

@@ -13,7 +13,7 @@ foreach ($target in 'VSCode','VisualStudio') {
         $required += 'CODE.Framework.Services.Dsl.LanguageServer.dll','CODE.Framework.Services.Dsl.LanguageServer.runtimeconfig.json','Microsoft.CodeAnalysis.CSharp.dll','Microsoft.CodeAnalysis.dll','Markdig.dll' |
             ForEach-Object { $prefix + 'Server/' + $_ }
         if ($target -eq 'VSCode') {
-            $required += 'extension/extension.js','extension/rpc.js','extension/preview.js','extension/package.json','extension/Syntaxes/codecontract.tmLanguage.json'
+            $required += 'extension/extension.js','extension/rpc.js','extension/preview.js','extension/rename.js','extension/package.json','extension/Syntaxes/codecontract.tmLanguage.json'
         } else {
             $required += 'CODE.Framework.Services.Dsl.VisualStudio.dll','Contract.pkgdef','Grammars/CodeContract/Syntaxes/codecontract.tmLanguage.json','Grammars/CodeContract/Snippets/crud.tmSnippet'
         }

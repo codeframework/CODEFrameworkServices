@@ -35,27 +35,7 @@ function activate(context) {
     }), vscode.languages.registerRenameProvider(selector, {
         async provideRenameEdits(doc, pos, newName, token) {
             const result = await query('rename', doc, pos, token, { newName })
-            if (token.isCancellationRequested) return
-            if (!result) throw new Error('Cannot verify this rename. Check project context, unresolved references and name conflicts.')
-            const edit = new vscode.WorkspaceEdit()
-            const preview = []
-            const versions = []
-            for (const file of result.documentChanges) {
-                const source = await workspace.openTextDocument(vscode.Uri.parse(file.textDocument.uri))
-                if (source.getText() !== file.original || (file.textDocument.version != null && source.version !== file.textDocument.version))
-                    throw new Error('Source changed. Retry the rename.')
-                versions.push([source, source.version])
-                for (const change of file.edits) {
-                    const span = range(change.range)
-                    preview.push(workspace.asRelativePath(source.uri) + ' (' + (span.start.line + 1) + ') ' + source.getText(span) + ' → ' + change.newText)
-                    edit.replace(source.uri, span, change.newText)
-                }
-            }
-            const detail = 'Review public API, inferred REST routes and serialized names. Only this project is analyzed.\n\n' + preview.join('\n')
-            const choice = await window.showWarningMessage('Rename contract symbol?', { modal: true, detail }, 'Rename')
-            if (!choice || token.isCancellationRequested) return
-            if (versions.some(([source, version]) => source.isClosed || source.version !== version)) throw new Error('Source changed. Retry the rename.')
-            return edit
+            return require('./rename')(result, token, (...args) => window.showWarningMessage(...args))
         }
     }))
     async function format(method, doc, pos, token, extra) {

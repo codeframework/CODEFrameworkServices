@@ -92,7 +92,7 @@ internal sealed class Navigation(Language language)
     {
         if (Target() is not { } target) return [];
         var sites = Occurrences(target, token).Skip(includeDeclaration ? 0 : 1);
-        if (File.Exists(_file.Project)) sites = sites.Concat(new ProjectSources(language, token).References(target, token));
+        if (File.Exists(_file.Project)) sites = sites.Concat(new ProjectSources(language, token, includeCallers: true).References(target, token));
         return sites.Select(r => Location(r.File, r.Span)).ToArray();
     }
 

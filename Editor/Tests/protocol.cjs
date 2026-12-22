@@ -191,6 +191,26 @@ test('shared contracts and stale build selections block rename', { timeout: 1500
     }
 })
 
+test('references and rename follow direct project references and respect shadowing', { timeout: 15000 }, async t => {
+    const ask = await project(t, 'data Customer { int Count; }', '', (dir, fs) => {
+        for (const name of ['Direct', 'Shadow', 'Unrelated']) {
+            const folder = path.join(dir, name)
+            fs.mkdirSync(folder)
+            fs.writeFileSync(path.join(folder, name + '.csproj'), name === 'Unrelated' ? '<Project/>' :
+                '<Project><ItemGroup><ProjectReference Include="../Contracts.csproj" /></ItemGroup></Project>')
+            fs.writeFileSync(path.join(folder, name + '.cs'), 'using C = Contracts.Customer; class Caller { int Read(C value) => value.Count; }' +
+                (name === 'Shadow' ? 'namespace Contracts { public class Customer { public int Count; } }' : ''))
+        }
+    })
+    const references = await ask('references', 0, 21, { context: { includeDeclaration: false } })
+    assert.equal(references.length, 1)
+    assert.match(references[0].uri, /Direct\.cs$/)
+    const result = await ask('rename', 0, 21, { newName: 'Total' })
+    assert.equal(result.documentChanges.length, 2)
+    assert.match(result.documentChanges[1].textDocument.uri, /Direct\.cs$/)
+    assert.equal(result.documentChanges[1].edits[0].newText, 'Total')
+})
+
 test('rename binds handwritten usages and rejects collisions', { timeout: 15000 }, async t => {
     const ask = await project(t, 'data Customer { int Count; int Size; }',
         'namespace Contracts; class Consumer { int Read(Customer customer) => customer.Count; int Count; }')
