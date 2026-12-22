@@ -18,6 +18,7 @@ async function runChecks() {
     await checkUndo(contracts, customer, document)
     await checkProjectUndo(contracts, customer, document, await open('Client/View.cs'))
     await checkSavedOperations(contracts, root, open)
+    await checkClosedTab(contracts, root, open)
     if (!csharp) return
     await csharp.activate()
     assert.ok(csharp.isActive)
@@ -133,6 +134,40 @@ async function checkSavedOperations(extension, root, open) {
         await saveAndBuild()
     }
     console.log('Saved operation undo passed.')
+}
+
+async function checkClosedTab(extension, root, open) {
+    const fs = require('node:fs')
+    const { document: stock } = await open('Orders/Stock.codecontract')
+    const file = path.join(root, 'Client/Inventory.cs')
+    const read = () => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')
+    const original = read()
+    const declaration = stock.getText()
+    const isInventory = doc => path.basename(doc.uri.fsPath) === 'Inventory.cs'
+    assert.ok(!vscode.workspace.textDocuments.some(isInventory))
+    await rename(extension, stock, 'Quantity', 'Units', ['Stock.codecontract', 'Inventory.cs'])
+    const caller = await vscode.workspace.openTextDocument(file)
+    const current = doc => doc.getText().replace(/\r\n/g, '\n')
+    assert.equal(current(caller), original.replace('Quantity', 'Units'))
+    await vscode.commands.executeCommand('undo')
+    assert.equal(current(caller), original)
+    assert.equal(stock.getText(), declaration)
+    await vscode.commands.executeCommand('redo')
+    await vscode.window.showTextDocument(caller, { preview: false })
+    assert.ok(await caller.save())
+    assert.ok(await stock.save())
+    assert.equal(read(), original.replace('Quantity', 'Units'))
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor')
+    assert.ok(!vscode.window.tabGroups.all.flatMap(group => group.tabs).some(tab => tab.label === 'Inventory.cs'))
+    await vscode.window.showTextDocument(stock)
+    await vscode.commands.executeCommand('undo')
+    const restored = await vscode.workspace.openTextDocument(file)
+    assert.equal(stock.getText(), declaration)
+    assert.equal(current(restored), original)
+    assert.ok(await stock.save())
+    assert.ok(await restored.save())
+    assert.equal(read(), original)
+    console.log('Closed tab undo passed.')
 }
 
 exports.run = async () => {

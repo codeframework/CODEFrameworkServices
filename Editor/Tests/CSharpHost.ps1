@@ -65,6 +65,7 @@ Copy-Item "$repo/CODE.Framework.Services.Contracts/bin/Release/netstandard2.0/CO
 '@ | Set-Content "$project/Orders.csproj"
 '<configuration><packageSources><clear/></packageSources></configuration>' | Set-Content "$solution/NuGet.Config"
 'data Customer { int Id; }' | Set-Content "$project/Customer.codecontract"
+'data Stock { int Quantity; }' | Set-Content "$project/Stock.codecontract"
 @'
 contract IOrderService {
     GetOrder;
@@ -136,6 +137,14 @@ public class Caller
     public Task<DetailsResponse> Load(IOrderService service) => service.GetDetails(new DetailsRequest());
 }
 '@ | Set-Content "$solution/Client/Caller.cs"
+@'
+namespace Client;
+
+public class Inventory
+{
+    public int Available(Orders.Stock item) => item.Quantity;
+}
+'@ | Set-Content "$solution/Client/Inventory.cs"
 dotnet build "$solution/Orders.slnx" -v:q -clp:ErrorsOnly
 if ($LASTEXITCODE) { throw 'C# host fixture failed to compile.' }
 
@@ -143,7 +152,7 @@ $hostArgs = @("--extensionDevelopmentPath=$extension")
 if (!$UndoOnly) { $hostArgs += "--extensionDevelopmentPath=$csharp" }
 code @cli @hostArgs "--extensionTestsPath=$PSScriptRoot/csharp-host.cjs" --disable-workspace-trust --wait $solution
 if ($LASTEXITCODE) { throw "C# host failed. Inspect $profile/logs." }
-$markers = @('Cross-language undo passed.', 'Cross-project undo passed.', 'Saved operation undo passed.')
+$markers = @('Cross-language undo passed.', 'Cross-project undo passed.', 'Saved operation undo passed.', 'Closed tab undo passed.')
 if (!$UndoOnly) { $markers += 'C# coexistence passed.' }
 foreach ($marker in $markers) {
     $result = Get-ChildItem "$profile/logs" -Filter renderer.log -Recurse | Select-String -SimpleMatch $marker
