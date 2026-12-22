@@ -2,11 +2,14 @@
 const vscode = require('vscode')
 const { workspace } = vscode
 const range = ({ start, end }) => new vscode.Range(start.line, start.character, end.line, end.character)
+// VS Code normalizes mixed line endings when it opens a file. LSP ranges are line-relative.
+const normalized = text => text.replace(/\r\n/g, '\n')
+const key = uri => process.platform === 'win32' ? uri.fsPath.toLowerCase() : uri.fsPath
 
 function checkSources(result) {
-    const paths = new Set(result.sources.map(uri => vscode.Uri.parse(uri).toString()))
+    const paths = new Set(result.sources.map(uri => key(vscode.Uri.parse(uri))))
     for (const doc of workspace.textDocuments)
-        if (doc.isDirty && paths.has(doc.uri.toString())) throw new Error('Save affected C# documents before renaming.')
+        if (doc.isDirty && doc.uri.scheme === 'file' && paths.has(key(doc.uri))) throw new Error('Save affected C# documents before renaming.')
 }
 
 module.exports = async function reviewRename(result, token, confirm) {
@@ -19,7 +22,7 @@ module.exports = async function reviewRename(result, token, confirm) {
     for (const file of result.documentChanges) {
         if (token.isCancellationRequested) return
         const source = await workspace.openTextDocument(vscode.Uri.parse(file.textDocument.uri))
-        if (source.getText() !== file.original || (file.textDocument.version != null && source.version !== file.textDocument.version))
+        if (normalized(source.getText()) !== normalized(file.original) || (file.textDocument.version != null && source.version !== file.textDocument.version))
             throw new Error('Source changed. Retry the rename.')
         versions.push([source, source.version])
         for (const change of file.edits) {
