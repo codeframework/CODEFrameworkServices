@@ -34,3 +34,40 @@ test('startup, cancellation and shutdown', { timeout: 15000 }, async t => {
     await exit
     assert.equal(rpc.child.exitCode, 0)
 })
+
+const { pathToFileURL } = require('node:url')
+const uri = name => pathToFileURL(path.join(__dirname, name + '.codecontract')).href
+const open = (rpc, name, text) => rpc.send('textDocument/didOpen', { textDocument: { uri: uri(name), version: 1, text } })
+const change = (rpc, name, version, text) => rpc.send('textDocument/didChange', { textDocument: { uri: uri(name), version }, contentChanges: [{ text }] })
+
+async function session(t, notify = () => {}) {
+    const rpc = new Rpc(dll, notify, () => {}, () => {})
+    t.after(() => rpc.stop())
+    await rpc.request('initialize', { capabilities: {} })
+    rpc.send('initialized', {})
+    return rpc
+}
+
+test('unsaved cross-file cycles, syntax errors and stale edits', { timeout: 10000 }, async t => {
+    let accept
+    const rpc = await session(t, (method, report) => {
+        if (method === 'textDocument/publishDiagnostics' && report.uri === uri('Customer')) accept(report)
+    })
+    const next = () => new Promise(resolve => { accept = resolve })
+    open(rpc, 'Customer', 'data Customer {\r\n    Address Address;\r\n}')
+    open(rpc, 'Address', 'data Address { Customer Owner; }')
+    const [cycle] = (await next()).diagnostics
+    assert.equal(cycle.code, 'CODESVC002')
+    assert.deepEqual(cycle.range.start, { line: 1, character: 12 })
+    change(rpc, 'Address', 2, 'data Address { Customer Owner = null; }')
+    assert.deepEqual((await next()).diagnostics, [])
+    change(rpc, 'Customer', 2, 'data Customer {')
+    assert.equal((await next()).diagnostics[0].code, 'CODESVC001')
+    change(rpc, 'Customer', 3, 'data Customer { }')
+    change(rpc, 'Customer', 2, 'data Customer {')
+    const result = await next()
+    assert.equal(result.version, 3)
+    assert.deepEqual(result.diagnostics, [])
+    rpc.send('textDocument/didClose', { textDocument: { uri: uri('Customer') } })
+    assert.deepEqual((await next()).diagnostics, [])
+})
