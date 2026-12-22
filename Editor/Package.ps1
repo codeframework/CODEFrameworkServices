@@ -42,7 +42,11 @@ if ($Editor -ne 'VisualStudio') {
     $manifest.version = ([xml](Get-Content "$PSScriptRoot/VisualStudio/extension.vsixmanifest" -Raw)).PackageManifest.Metadata.Identity.Version
     $manifest | Add-Member main './extension.js'
     $manifest.contributes.languages[0] | Add-Member icon @{ light='./contract.svg'; dark='./contract.svg' }
-    $manifest.contributes | Add-Member commands @(@{command='codecontract.restart';title='Restart Contract Server'})
+    $manifest | Add-Member activationEvents @('workspaceContains:**/*.codecontract','onLanguage:codecontract')
+    $manifest.contributes | Add-Member commands @(
+        @{command='codecontract.restart';title='Restart Contract Server'}
+        @{command='codecontract.definition';title='Go to Contract Definition'}
+    )
     $manifest | ConvertTo-Json -Depth 15 | Set-Content "$ext/package.json" -Encoding utf8
     @"
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">

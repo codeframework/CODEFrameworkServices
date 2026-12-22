@@ -5,7 +5,10 @@ using static CODE.Framework.Services.Dsl.ContractParser;
 
 namespace CODE.Framework.Services.Dsl.LanguageServer;
 
-internal sealed record Symbol(Document File, string Name, int Kind, string Scope, TextSpan Span, string Detail, string? Documentation);
+internal sealed record Symbol(Document File, string Name, int Kind, string Scope, TextSpan Span, string Detail, string? Documentation)
+{
+    public string ScopeName => Scope.Length == 0 ? Name : Scope + "." + Name;
+}
 
 internal sealed class Language
 {
@@ -124,7 +127,19 @@ internal sealed class Language
         return (method switch { "PostOrPut" => "POST / PUT", "" => "Unresolved method", _ => method.ToUpperInvariant() }) + " " + name;
     }
 
-    private Symbol? Type(string name)
+    public Document File => _file;
+
+    public Document[] Files => _files;
+
+    public string? Root => _root;
+
+    public IReadOnlyList<Symbol> Symbols => _symbols;
+
+    public bool Visible(string ns) => _imports.Contains(ns) || ns == "CODE.Framework.Services.Contracts";
+
+    public IEnumerable<string> SourceFiles(CancellationToken token) => Workspace.SourceFiles(_file.Project, token);
+
+    internal Symbol? Type(string name)
     {
         name = name.TrimEnd('?').Replace("global::", "");
         var first = name.Split('.')[0];
@@ -146,7 +161,7 @@ internal sealed class Language
         ["datetime"] = "Use System.DateTime for this property."
     };
 
-    private TextSpan Word()
+    internal TextSpan Word()
     {
         var start = _cursor;
         var end = _cursor;

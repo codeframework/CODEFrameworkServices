@@ -37,7 +37,17 @@ internal sealed class Server
             {
                 _initialized = true;
                 _workspace.Configure(message["params"]);
-                var capabilities = new { textDocumentSync = 1, completionProvider = new { triggerCharacters = new[] { "=", "." } }, hoverProvider = true };
+                var capabilities = new
+                {
+                    textDocumentSync = 1,
+                    completionProvider = new { triggerCharacters = new[] { "=", "." } },
+                    hoverProvider = true,
+                    definitionProvider = true,
+                    referencesProvider = true,
+                    documentSymbolProvider = true,
+                    workspaceSymbolProvider = true,
+                    foldingRangeProvider = true
+                };
                 await ReplyAsync(output, id, new { capabilities, serverInfo = new { name = "CODE Framework Contracts" } });
             }
             else if (method == "shutdown")
@@ -47,15 +57,30 @@ internal sealed class Server
                 await _pending;
                 await ReplyAsync(output, id, null);
             }
-            else if (method is "textDocument/completion" or "textDocument/hover")
+            else if (method == "workspace/symbol" || method.StartsWith("textDocument/", StringComparison.Ordinal))
             {
                 try
                 {
-                    var language = new Language(_workspace.Snapshot(), message["params"]!, CancellationToken.None);
+                    var parameters = message["params"]!;
+                    var token = CancellationToken.None;
+                    if (method == "workspace/symbol")
+                    {
+                        var symbols = _workspace.Search((string?)parameters["query"] ?? "", token).Select(Navigation.Describe).ToArray();
+                        await ReplyAsync(output, id, symbols);
+                        continue;
+                    }
+
+                    var language = new Language(_workspace.Snapshot(), parameters, token);
+                    var navigation = new Navigation(language);
                     object? result = method switch
                     {
                         "textDocument/completion" => language.Complete(),
-                        _ => language.Hover()
+                        "textDocument/hover" => language.Hover(),
+                        "textDocument/definition" => navigation.Definition(token),
+                        "textDocument/documentSymbol" => navigation.Outline(),
+                        "textDocument/references" => navigation.References((bool?)parameters["context"]?["includeDeclaration"] == true, token),
+                        "textDocument/foldingRange" => navigation.Folding(),
+                        _ => null
                     };
                     await ReplyAsync(output, id, result);
                 }

@@ -100,6 +100,45 @@ internal sealed class Workspace
 
     public Document[] Snapshot() => _open.Values.ToArray();
 
+    internal static IEnumerable<string> SourceFiles(string project, CancellationToken token)
+    {
+        if (!File.Exists(project)) yield break;
+        foreach (var path in Enumerate(Path.GetDirectoryName(project)!, "*.cs", token)) yield return path;
+    }
+
+    private static IEnumerable<string> Enumerate(string root, string pattern, CancellationToken token)
+    {
+        var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden };
+        var queue = new Stack<string>();
+        queue.Push(root);
+        while (queue.TryPop(out var folder))
+        {
+            token.ThrowIfCancellationRequested();
+            foreach (var file in Directory.EnumerateFiles(folder, pattern, options)) yield return file;
+            foreach (var child in Directory.EnumerateDirectories(folder, "*", options))
+                if (Path.GetFileName(child) is not ("bin" or "obj" or "node_modules") && !Path.GetFileName(child).StartsWith('.')) queue.Push(child);
+        }
+    }
+
+    public IEnumerable<Symbol> Search(string query, CancellationToken token)
+    {
+        var seen = new HashSet<string>(_open.Keys, _open.Comparer);
+        var documents = Snapshot().ToList();
+        foreach (var root in _roots)
+        foreach (var path in Enumerate(root, "*.codecontract", token))
+        {
+            if (seen.Add(path)) documents.Add(new Document(new Uri(path).AbsoluteUri, SourceText.From(File.ReadAllText(path)), null, ProjectFor(path)));
+        }
+
+        foreach (var group in documents.GroupBy(d => d.Project))
+        {
+            var parameters = new JsonObject { ["textDocument"] = new JsonObject { ["uri"] = group.First().Uri } };
+            var language = new Language(group.ToArray(), parameters, token);
+            foreach (var symbol in language.Symbols)
+                if (symbol.Name.Contains(query, StringComparison.OrdinalIgnoreCase)) yield return symbol;
+        }
+    }
+
     internal static (Document[] Files, string? Namespace) Load(IEnumerable<Document> buffers, CancellationToken token)
     {
         var files = buffers.ToDictionary(d => new Uri(d.Uri).LocalPath, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);

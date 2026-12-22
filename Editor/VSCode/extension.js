@@ -16,6 +16,53 @@ async function query(method, doc, position, token, extra = {}) {
 }
 
 function activate(context) {
+    const symbolsChanged = new vscode.EventEmitter()
+    context.subscriptions.push(symbolsChanged)
+    const location = item => new vscode.Location(vscode.Uri.parse(item.uri), range(item.range))
+    const symbol = s => new vscode.SymbolInformation(s.name, s.kind - 1, s.containerName, location(s.location))
+    async function search(query, token) {
+        if (!client?.ready) return []
+        return (await client.request('workspace/symbol', { query }, token) ?? []).map(symbol)
+    }
+    context.subscriptions.push(
+        vscode.languages.registerWorkspaceSymbolProvider({ provideWorkspaceSymbols: search }),
+        vscode.languages.registerDocumentSymbolProvider(selector, {
+            onDidChangeDocumentSymbol: symbolsChanged.event,
+            async provideDocumentSymbols(doc, token) {
+                return (await query('documentSymbol', doc, undefined, token))?.map(symbol)
+            }
+        }),
+        vscode.languages.registerReferenceProvider(selector, {
+            async provideReferences(doc, pos, context, token) {
+                return (await query('references', doc, pos, token, { context }))?.map(location)
+            }
+        }),
+        vscode.languages.registerDefinitionProvider(selector, {
+            async provideDefinition(doc, pos, token) {
+                const result = await query('definition', doc, pos, token)
+                if (result) return Array.isArray(result) ? result.map(location) : location(result)
+                const word = doc.getWordRangeAtPosition(pos)
+                if (!word || token.isCancellationRequested) return
+                const name = doc.getText(word)
+                const found = await vscode.commands.executeCommand('vscode.executeWorkspaceSymbolProvider', name)
+                return found?.filter(s => s.name === name && s.location.uri.path.endsWith('.cs')).map(s => s.location)
+            }
+        }),
+        vscode.languages.registerFoldingRangeProvider(selector, {
+            async provideFoldingRanges(doc, _, token) {
+                return (await query('foldingRange', doc, undefined, token))?.map(f => new vscode.FoldingRange(f.startLine, f.endLine))
+            }
+        }),
+        vscode.commands.registerTextEditorCommand('codecontract.definition', async editor => {
+            const word = editor.document.getWordRangeAtPosition(editor.selection.active)
+            if (!word) return
+            const name = editor.document.getText(word)
+            const candidates = (await search(name)).filter(s => s.name === name)
+                .map(s => ({ label: s.name, description: s.containerName, detail: s.location.uri.fsPath, target: s.location }))
+            if (!candidates.length) return window.showInformationMessage('No matching contract declaration found.')
+            const pick = candidates.length === 1 ? candidates[0] : await window.showQuickPick(candidates)
+            if (pick) await window.showTextDocument(pick.target.uri, { selection: pick.target.range })
+        }))
     const log = window.createOutputChannel('CODE Framework Contracts')
     const diagnostics = vscode.languages.createDiagnosticCollection('codecontract')
     context.subscriptions.push(diagnostics)
@@ -67,6 +114,7 @@ function activate(context) {
             rpc.send('initialized', {})
             rpc.ready = true
             workspace.textDocuments.forEach(open)
+            symbolsChanged.fire()
         } catch (error) {
             log.appendLine(error.message)
             rpc.child.kill()

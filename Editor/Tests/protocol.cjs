@@ -89,3 +89,17 @@ test('aliases, qualified values and operation info', { timeout: 10000 }, async t
     const result = await query(rpc, 'hover', 'Service', 1, 5)
     assert.match(result.contents.value, /Task<GetCustomerResponse> GetCustomer\(GetCustomerRequest request\)\nGET Customer/)
 })
+
+test('cross-file navigation, references and symbol ranges', { timeout: 10000 }, async t => {
+    const rpc = await session(t)
+    open(rpc, 'Kind', 'enum Kind { First, Second }')
+    open(rpc, 'Data', 'data Item {\n Kind Value = Kind.Second;\n}')
+    const definition = await query(rpc, 'definition', 'Data', 1, 21)
+    assert.equal(definition.uri, uri('Kind'))
+    assert.equal(definition.range.start.character, 19)
+    const refs = await query(rpc, 'references', 'Kind', 0, 20, { context: { includeDeclaration: true } })
+    assert.deepEqual(refs.map(r => r.uri), [uri('Kind'), uri('Data')])
+    assert.equal((await rpc.request('workspace/symbol', { query: 'Item' }))[0].location.uri, uri('Data'))
+    assert.equal((await query(rpc, 'documentSymbol', 'Data', 0, 0)).length, 2)
+    assert.deepEqual(await query(rpc, 'foldingRange', 'Data', 0, 0), [{ startLine: 0, endLine: 2 }])
+})
