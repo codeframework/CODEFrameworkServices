@@ -175,10 +175,11 @@ Two disposable VS Code 1.151.1 profiles on Windows ARM64 exercised the same two-
 | Property rename | One Undo from C# restored both open documents. Redo reapplied the edit and Undo from DSL restored both again. |
 | Type rename with a direct caller | Three open files changed together. Undo from the caller preserved an earlier unsaved DSL comment and kept a later C# edit in its own step. |
 | Saved operations | Both implied and explicit message cases compiled after saving the rename and after undoing, saving and rebuilding. Explicit message names stayed unchanged. |
+| Closed caller tab | A caller started outside the open documents. Undo and Redo worked from the DSL. After saving and closing the caller tab, Undo from the DSL restored both files. Reopening and saving the caller restored the original text on disk. |
 | C# coexistence | Handwritten types and properties resolved to C#. Generated types and properties resolved to DSL. Type navigation survived restarting the contract server. |
 
 ### Remaining release checks
 
-- Verify the Visual Studio margin, native Ctrl+T, C# navigation, diagnostics, installation, upgrade and removal together on the final build. The interactive check stopped at the IDE account prompt. Check the VS Code confirmation dialog, undo with closed documents, additional C# tooling and other supported desktop configurations.
+- Verify the Visual Studio margin, native Ctrl+T, C# navigation, diagnostics, installation, upgrade and removal together on the final build. The interactive check stopped at the IDE account prompt. Check the VS Code confirmation dialog, additional C# tooling and other supported desktop configurations.
 - Check target selection when only some frameworks have been built and navigation for metadata without local source. Test solution-wide rename coverage and cross-language undo before enabling Visual Studio rename.
 - Recheck the current release on representative large solutions, record observed limitations and preserve rollback packages. Verify publisher ownership, marketplace metadata and signing requirements for each target. Obtain release approval before uploading either package.

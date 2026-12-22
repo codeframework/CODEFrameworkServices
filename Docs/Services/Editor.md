@@ -113,7 +113,7 @@ In VS Code, an accepted rename is one workspace edit. For example, renaming `Cus
 - If you saved the renamed files, Undo restores the editor buffers. Save the restored files again and rebuild the affected projects to update the files on disk and regenerate C#.
 - Review the affected files before confirming. Undo covers the files in the workspace edit. External callers, published APIs and deployed endpoints are outside its scope.
 
-The 0.9.3 tests cover open files in one VS Code session. Keep the affected editors open while reviewing the result. Visual Studio rename remains disabled pending verification of its own preview and undo behavior.
+You can include a caller that has no open tab. In the 0.9.3 VS Code checks, Undo from the contract also restored a caller whose tab was closed after saving. Reopen the caller to review it and save all restored files. These checks cover one editor session. Undo history across restarts or external file changes is unverified. Visual Studio rename remains disabled pending verification of its own preview and undo behavior.
 
 ## Inspect generated code and routes
 
