@@ -70,4 +70,10 @@ The server reads source in the contracts project. It does not load a full soluti
 
 Use the light bulb on a recursive property to insert an explicit null initializer. Other actions can insert a summary or declare an operation's message type. Check whether a handwritten or imported type already exists before adding a declaration.
 
+## Inspect generated code and routes
+
+With the sample contract active in VS Code preview 0.7, run Preview Generated Contract C# or Preview Contract REST Operations. A read-only pane refreshes on DSL changes. The server uses its bundled emitter and flags unknown or different generator versions. Verify the matching build before relying on inferred defaults. SaveCustomer shows POST and PUT. The explicit put on SaveCustomer2 narrows it to PUT. The list shows operation names and excludes deployment URLs and bound parameters.
+
+Enable codecontract.codeLens for method and async labels. Run Insert Contract Scaffold at an empty selection to insert a service, data type, message pair or CRUD operations. Both packages include the crud snippet for a contract body and message-pair for file scope. Use operation hover in Visual Studio. The preview panes and lens commands are currently VS Code features.
+
 <!-- guide-end -->
